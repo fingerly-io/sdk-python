@@ -103,6 +103,7 @@ SERVER_SIGNALS = {
     "root_apps",
     "rooted_device",
     "secondary_user_profile",
+    "private_profile",
     "simulator",
     "tampering",
     "tor",

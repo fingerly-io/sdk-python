@@ -109,6 +109,7 @@ class Signal(_StrEnum):
     PROBE_ERRORS = "probe_errors"
     CUSTOM_ROOT_CA = "custom_root_ca"
     SECONDARY_USER_PROFILE = "secondary_user_profile"
+    PRIVATE_PROFILE = "private_profile"
 
 
 class SuspectLevel(_StrEnum):
