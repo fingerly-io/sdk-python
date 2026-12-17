@@ -76,6 +76,7 @@ SERVER_SIGNALS = {
     "high_activity",
     "identity_obfuscated",
     "incognito",
+    "private_recurrence",
     "incognito_mode",
     "ios_simulator",
     "ip_abuser",

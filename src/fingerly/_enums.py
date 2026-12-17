@@ -98,6 +98,7 @@ class Signal(_StrEnum):
     HIGH_ACTIVITY = "high_activity"
     INCOGNITO_MODE = "incognito_mode"
     INCOGNITO = "incognito"
+    PRIVATE_RECURRENCE = "private_recurrence"
     PRIVACY_SETTINGS = "privacy_settings"
     EMBEDDED_WEB_VIEW = "embedded_web_view"
     ACTIVE_CALL = "active_call"
