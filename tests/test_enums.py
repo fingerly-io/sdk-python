@@ -153,6 +153,7 @@ PINNED: dict[type[Enum], set[str]] = {
         "Opera",
         "Safari",
         "Samsung Internet",
+        "Tor Browser",
         "Vivaldi",
         "Yandex Browser",
     },

@@ -319,10 +319,13 @@ class Browser(_StrEnum):
       Vivaldi by default.
     - ``DUCKDUCKGO``: DuckDuckGo.
     - ``EDGE``: Edge.
-    - ``FIREFOX``: Firefox. Tor Browser presents itself as Firefox.
+    - ``FIREFOX``: Firefox, and Tor Browser on Android, which presents itself as
+      Firefox.
     - ``OPERA``: Opera.
     - ``SAFARI``: Safari.
     - ``SAMSUNG_INTERNET``: Samsung Internet.
+    - ``TOR_BROWSER``: Tor Browser. Its version is that of the Firefox it is
+      built on.
     - ``VIVALDI``: Vivaldi, when its user lets it name itself.
     - ``YANDEX_BROWSER``: Yandex Browser.
     """
@@ -335,6 +338,7 @@ class Browser(_StrEnum):
     OPERA = "Opera"
     SAFARI = "Safari"
     SAMSUNG_INTERNET = "Samsung Internet"
+    TOR_BROWSER = "Tor Browser"
     VIVALDI = "Vivaldi"
     YANDEX_BROWSER = "Yandex Browser"
 
