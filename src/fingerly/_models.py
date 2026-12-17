@@ -202,8 +202,13 @@ class Event:
     Closed string sets stay typed ``str`` and hold the value as sent, so a
     value a newer server adds still parses. Compare them with the enum
     members: ``state`` with :class:`EventState`, ``environment`` with
-    :class:`Environment`, ``suspect_level`` with :class:`SuspectLevel`,
-    ``visitor_kind`` with :class:`VisitorKind`.
+    :class:`Environment`, ``platform`` with :class:`Platform`,
+    ``sdk_platform`` with :class:`SdkPlatform`, ``suspect_level`` with
+    :class:`SuspectLevel`, ``anonymity_network`` with
+    :class:`AnonymityNetwork`, ``os`` with :class:`OperatingSystem`,
+    ``device_kind`` with :class:`DeviceKind` and ``visitor_kind`` with
+    :class:`VisitorKind`. ``agent`` names a browser (:class:`Browser`), an
+    app, a crawler, an AI agent or a tool, so it is an open string.
 
     Attributes:
         project_id: The Fingerly project the event belongs to, as a UUID

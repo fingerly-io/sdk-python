@@ -306,3 +306,222 @@ class WebhookEventType(_StrEnum):
     BILLING_STATUS_CHANGED = "billing.status_changed"
     USAGE_DAILY_SETTLED = "usage.daily_settled"
     WEBHOOK_TEST = "webhook.test"
+
+
+class Browser(_StrEnum):
+    """The browsers ``Event.agent`` can name.
+
+    That field also names apps, crawlers, AI agents and tools, so it is not a
+    closed set: compare with these and let any other value through.
+
+    - ``BRAVE``: Brave.
+    - ``CHROME``: Chrome, and a browser that names itself nowhere, such as
+      Vivaldi by default.
+    - ``DUCKDUCKGO``: DuckDuckGo.
+    - ``EDGE``: Edge.
+    - ``FIREFOX``: Firefox. Tor Browser presents itself as Firefox.
+    - ``OPERA``: Opera.
+    - ``SAFARI``: Safari.
+    - ``SAMSUNG_INTERNET``: Samsung Internet.
+    - ``VIVALDI``: Vivaldi, when its user lets it name itself.
+    - ``YANDEX_BROWSER``: Yandex Browser.
+    """
+
+    BRAVE = "Brave"
+    CHROME = "Chrome"
+    DUCKDUCKGO = "DuckDuckGo"
+    EDGE = "Edge"
+    FIREFOX = "Firefox"
+    OPERA = "Opera"
+    SAFARI = "Safari"
+    SAMSUNG_INTERNET = "Samsung Internet"
+    VIVALDI = "Vivaldi"
+    YANDEX_BROWSER = "Yandex Browser"
+
+
+class OperatingSystem(_StrEnum):
+    """The operating systems ``Event.os`` can name, without a release.
+
+    - ``ANDROID``: Android.
+    - ``CHROMEOS``: ChromeOS.
+    - ``IOS``: iOS and iPadOS.
+    - ``LINUX``: Linux.
+    - ``MACOS``: macOS. An iPad asking for desktop sites also says macOS.
+    - ``WINDOWS``: Windows.
+    """
+
+    ANDROID = "Android"
+    CHROMEOS = "ChromeOS"
+    IOS = "iOS"
+    LINUX = "Linux"
+    MACOS = "macOS"
+    WINDOWS = "Windows"
+
+
+class SdkPlatform(_StrEnum):
+    """The SDKs ``Event.sdk_platform`` can name.
+
+    It is finer than the scoring profile in ``Event.platform``: a Flutter app
+    on iOS is scored as iOS.
+
+    - ``WEB``: the browser SDK, and the framework packages built on it.
+    - ``IOS``: the iOS SDK.
+    - ``ANDROID``: the Android SDK.
+    - ``REACT_NATIVE_IOS``: React Native on iOS.
+    - ``REACT_NATIVE_ANDROID``: React Native on Android.
+    - ``FLUTTER_IOS``: Flutter on iOS.
+    - ``FLUTTER_ANDROID``: Flutter on Android.
+    - ``LYNX_IOS``: Lynx on iOS.
+    - ``LYNX_ANDROID``: Lynx on Android.
+    """
+
+    WEB = "web"
+    IOS = "ios"
+    ANDROID = "android"
+    REACT_NATIVE_IOS = "react-native-ios"
+    REACT_NATIVE_ANDROID = "react-native-android"
+    FLUTTER_IOS = "flutter-ios"
+    FLUTTER_ANDROID = "flutter-android"
+    LYNX_IOS = "lynx-ios"
+    LYNX_ANDROID = "lynx-android"
+
+
+class DeviceKind(_StrEnum):
+    """What the fingerprint was taken on: ``Event.device_kind``.
+
+    - ``DESKTOP``: a desktop or laptop.
+    - ``MOBILE``: a phone.
+    - ``TABLET``: a tablet.
+    - ``SERVER``: a client with no device at all.
+    """
+
+    DESKTOP = "desktop"
+    MOBILE = "mobile"
+    TABLET = "tablet"
+    SERVER = "server"
+
+
+class Platform(_StrEnum):
+    """The scoring profile an event was scored under: ``Event.platform``.
+
+    - ``WEB``: a browser.
+    - ``ANDROID``: an Android app.
+    - ``IOS``: an iOS app.
+    """
+
+    WEB = "web"
+    ANDROID = "android"
+    IOS = "ios"
+
+
+class AnonymityNetwork(_StrEnum):
+    """The most specific anonymity evidence for the address:
+    ``Event.anonymity_network``. Absent on an ordinary connection.
+
+    - ``TOR``: a Tor exit node.
+    - ``RELAY``: a privacy relay such as Apple's Private Relay.
+    - ``VPN``: a reported VPN endpoint.
+    - ``PROXY``: a proxy.
+    - ``HOSTING``: a hosting or datacenter network.
+    """
+
+    TOR = "tor"
+    RELAY = "relay"
+    VPN = "vpn"
+    PROXY = "proxy"
+    HOSTING = "hosting"
+
+
+class RiskSource(_StrEnum):
+    """Which risk profile scored an event: the ``source`` of an archived
+    document's ``risk``.
+
+    - ``KEY``: the SDK key's own profile.
+    - ``ORGANIZATION``: the organization's profile.
+    - ``DEFAULT``: the weights the platform ships with.
+    """
+
+    KEY = "key"
+    ORGANIZATION = "organization"
+    DEFAULT = "default"
+
+
+class WebhookEnvironment(_StrEnum):
+    """The ``environment`` of a webhook delivery.
+
+    - ``LIVE``: sent for production traffic.
+    - ``TEST``: sent for staging and development traffic.
+    """
+
+    LIVE = "live"
+    TEST = "test"
+
+
+class RefusalReason(_StrEnum):
+    """Why identify requests were refused: the ``reason`` of an
+    ``identification.refused`` webhook.
+
+    - ``EXPIRED_KEY``: the key has expired.
+    - ``REVOKED_KEY``: the key was revoked.
+    - ``ORIGIN_NOT_ALLOWED``: the site is not among the key's allowed origins.
+    - ``SECRET_KEY_IN_APP``: a secret key was sent from a mobile app.
+    - ``APP_NOT_CONFIGURED``: the production key names no app for the platform.
+    - ``APP_NOT_ALLOWED``: the app is not among the key's allowed apps.
+    - ``ORGANIZATION_SUSPENDED``: the organization is suspended or closed.
+    - ``BILLING_BLOCKED``: billing is blocked.
+    - ``NO_CREDIT``: the organization is out of credit.
+    - ``RATE_LIMITED``: a rate limit was exceeded; ``scope`` says which.
+    """
+
+    EXPIRED_KEY = "expired_key"
+    REVOKED_KEY = "revoked_key"
+    ORIGIN_NOT_ALLOWED = "origin_not_allowed"
+    SECRET_KEY_IN_APP = "secret_key_in_app"  # noqa: S105 (a refusal, not a password)
+    APP_NOT_CONFIGURED = "app_not_configured"
+    APP_NOT_ALLOWED = "app_not_allowed"
+    ORGANIZATION_SUSPENDED = "organization_suspended"
+    BILLING_BLOCKED = "billing_blocked"
+    NO_CREDIT = "no_credit"
+    RATE_LIMITED = "rate_limited"
+
+
+class RateLimitScope(_StrEnum):
+    """Which limit refused a request: ``FingerlyAPIError.rate_limit_scope``,
+    and the ``scope`` of an ``identification.refused`` webhook for
+    ``rate_limited``.
+
+    - ``KEY``: the key's own limit.
+    - ``ORGANIZATION``: the organization's limit.
+    - ``ORGANIZATION_NONPRODUCTION``: the organization's limit on staging and
+      development traffic together.
+    - ``ORGANIZATION_RESERVE``: the share of the organization's limit that is
+      kept for production.
+    - ``PROJECT_SHARE``: the project's share of the organization's limit.
+    - ``ADDRESS``: one visitor address sending too fast with a public key.
+    - ``DAILY``: the organization's daily allowance, renewed at the next UTC
+      day. Only agent sightings have one.
+    """
+
+    KEY = "key"
+    ORGANIZATION = "organization"
+    ORGANIZATION_NONPRODUCTION = "organization_nonproduction"
+    ORGANIZATION_RESERVE = "organization_reserve"
+    PROJECT_SHARE = "project_share"
+    ADDRESS = "address"
+    DAILY = "daily"
+
+
+class BillingStatus(_StrEnum):
+    """An organization's billing status: ``previous_status`` and
+    ``current_status`` of a ``billing.status_changed`` webhook.
+
+    - ``FREE``: no payment method on file. Traffic is paid from credit.
+    - ``ACTIVE``: a payment method is on file.
+    - ``PAST_DUE``: a payment failed. Traffic is still accepted.
+    - ``BLOCKED``: identify requests are refused.
+    """
+
+    FREE = "free"
+    ACTIVE = "active"
+    PAST_DUE = "past_due"
+    BLOCKED = "blocked"
