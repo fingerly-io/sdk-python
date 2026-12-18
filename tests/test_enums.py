@@ -171,6 +171,7 @@ AI_AGENT_IDS = [
     "imagesiftbot",
     "ai2bot",
     "browserbase",
+    "anchor-browser",
 ]
 AI_PROVIDERS = [
     "openai",
@@ -191,6 +192,7 @@ AI_PROVIDERS = [
     "imagesift",
     "allen-institute-for-ai",
     "browserbase",
+    "anchor-browser",
 ]
 
 PINNED: dict[type[Enum], set[str]] = {

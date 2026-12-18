@@ -207,6 +207,7 @@ class AIAgentId(_StrEnum):
     - ``IMAGESIFTBOT``: ImagesiftBot, from ImageSift.
     - ``AI2BOT``: AI2Bot, from the Allen Institute for AI.
     - ``BROWSERBASE``: Browserbase, the hosted browser platform itself.
+    - ``ANCHOR_BROWSER``: Anchor Browser, the hosted browser platform itself.
     """
 
     GPTBOT = "gptbot"
@@ -243,6 +244,7 @@ class AIAgentId(_StrEnum):
     IMAGESIFTBOT = "imagesiftbot"
     AI2BOT = "ai2bot"
     BROWSERBASE = "browserbase"
+    ANCHOR_BROWSER = "anchor-browser"
 
 
 class AIProvider(_StrEnum):
@@ -270,6 +272,7 @@ class AIProvider(_StrEnum):
     - ``IMAGESIFT``: ImageSift.
     - ``ALLEN_INSTITUTE_FOR_AI``: Allen Institute for AI.
     - ``BROWSERBASE``: Browserbase.
+    - ``ANCHOR_BROWSER``: Anchor Browser.
     """
 
     OPENAI = "openai"
@@ -290,6 +293,7 @@ class AIProvider(_StrEnum):
     IMAGESIFT = "imagesift"
     ALLEN_INSTITUTE_FOR_AI = "allen-institute-for-ai"
     BROWSERBASE = "browserbase"
+    ANCHOR_BROWSER = "anchor-browser"
 
 
 class AIPurpose(_StrEnum):
