@@ -321,11 +321,10 @@ class AIRuntime(_StrEnum):
 
 
 class AIVerificationMethod(_StrEnum):
-    """How an AI agent's claimed identity was checked, ``AIVerification.method``.
+    """Which check confirmed an AI agent's claim, ``AIVerification.method``.
 
-    ``SIGNATURE`` (a signed request), ``IP_LIST`` (the operator's published
-    address ranges), ``REVERSE_DNS`` (a reverse lookup confirmed forward) or
-    ``NONE``.
+    ``SIGNATURE``, ``IP_LIST``, ``REVERSE_DNS`` or ``NONE`` (it could not be
+    confirmed).
     """
 
     SIGNATURE = "signature"
@@ -335,10 +334,11 @@ class AIVerificationMethod(_StrEnum):
 
 
 class AIVerificationResult(_StrEnum):
-    """What checking an AI agent's claim found, ``AIVerification.result``.
+    """Whether an AI agent's claim was confirmed, ``AIVerification.result``.
 
-    ``PASS`` (the claim held), ``FAIL`` (it was checked and did not hold) or
-    ``NOT_ATTEMPTED``.
+    ``PASS`` (it comes from the operator it names), ``FAIL`` (the name is
+    borrowed: it did not come from that operator) or ``NOT_ATTEMPTED`` (it
+    could not be confirmed; the name is only the client's claim).
     """
 
     PASS = "pass"  # noqa: S105 (a verification outcome, not a password)

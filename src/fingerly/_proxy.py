@@ -108,7 +108,7 @@ CLIENT_METADATA_HEADERS = (
     "sec-ch-ua-platform",
 )
 
-#: Web Bot Auth headers an AI agent's browser signs the request with,
+#: The ``Signature``, ``Signature-Input`` and ``Signature-Agent`` headers,
 #: forwarded when present and at most 4096 bytes. The API ignores a longer
 #: one, so it is dropped here rather than refused.
 SIGNATURE_HEADERS = ("signature", "signature-input", "signature-agent")

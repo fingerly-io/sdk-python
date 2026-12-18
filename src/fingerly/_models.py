@@ -136,7 +136,7 @@ class EventDocument:
 
 @dataclass(frozen=True)
 class AIVerification:
-    """How an AI agent's claimed identity was checked, and what that found.
+    """Whether an AI agent's claimed identity was confirmed, and by which check.
 
     Attributes:
         method: ``signature``, ``ip_list``, ``reverse_dns`` or ``none``, an
@@ -153,16 +153,13 @@ class AIVerification:
 class AIAgent:
     """The AI agent behind an ``ai_bot`` event.
 
-    The agent is named by a Web Bot Auth signature when the request carried
-    one, otherwise by its user agent. ``verification`` says how far that was
-    checked: ``AIVerificationMethod.SIGNATURE`` (the operator's published key
-    signed the request) or ``AIVerificationMethod.IP_LIST`` (the address is
-    inside the operator's published ranges), with result
-    ``AIVerificationResult.PASS``, ``AIVerificationResult.FAIL`` (the name was
-    borrowed), or ``AIVerificationResult.NOT_ATTEMPTED`` with method
-    ``AIVerificationMethod.NONE`` (the operator publishes nothing to check
-    against, or it could not be checked; the name is then only the client's
-    claim).
+    ``verification.result`` is ``AIVerificationResult.PASS`` (confirmed to
+    come from the operator it names), ``AIVerificationResult.FAIL`` (the name
+    is borrowed: the request did not come from that operator) or
+    ``AIVerificationResult.NOT_ATTEMPTED`` with method
+    ``AIVerificationMethod.NONE`` (it could not be confirmed; the name is only
+    the client's claim). ``verification.method`` names which check confirmed
+    it.
 
     Closed sets stay typed ``str`` like the other server fields, so a value a
     newer server adds still parses.
@@ -183,9 +180,8 @@ class AIAgent:
         provider_name: The provider's label, display text such as ``OpenAI``.
         purpose: What its traffic is for, an :class:`AIPurpose` value.
         runtime: Where it runs, an :class:`AIRuntime` value.
-        declared: True when the agent named itself, in its user agent or a
-            signature.
-        verification: How its claim was checked, and what that found.
+        declared: True when the agent named itself.
+        verification: Whether its claim was confirmed, and by which check.
     """
 
     id: Optional[str]
@@ -440,7 +436,8 @@ class AgentAnswer:
 
     Attributes:
         ttl: Seconds the answer may be reused for the same user agent, address
-            and ``Signature-Agent``; 0 for a signed request, checked every time.
+            and ``Signature-Agent``; 0 for a request carrying ``Signature``
+            and ``Signature-Input``.
         visitor_kind: ``human``, ``ai_bot``, ``automation`` or
             ``search_crawler``, kept as sent so a newer value still parses;
             ``""`` only on :data:`AGENT_UNKNOWN`.

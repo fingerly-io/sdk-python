@@ -68,7 +68,7 @@
   flushers; only one the server may have counted is dropped.
 - No reported item breaks a limit the API checks, measured as UTF-8 after
   decoding: a request whose user agent or method is over 4096 bytes is not
-  reported, a `Host` or Web Bot Auth header over 4096 bytes is left out, and
+  reported, a `Host` or signature header over 4096 bytes is left out, and
   a repeat count stops at 1,000,000.
 - An answer item the SDK cannot read is `AGENT_UNKNOWN` in its place in
   `AgentSightingsResult.items`; the other answers are kept and remembered,
@@ -96,7 +96,7 @@
   `ai_provider` and `ai_purpose`.
 - `Signal` names `ai_spoofed` and `identity_obfuscated`, and no longer
   lists `vpn_timezone`.
-- The proxy forwards the Web Bot Auth `signature`, `signature-input` and
+- The proxy forwards the `signature`, `signature-input` and
   `signature-agent` headers, each dropped when over 4096 bytes.
 - The `client_ip` callback of `FingerlyProxy` and the sightings is typed to
   return `Optional[str]`, so `request.headers.get(...) or request.peer_host`

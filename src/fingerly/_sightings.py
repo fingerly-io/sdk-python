@@ -2,8 +2,8 @@
 
 AI crawlers and fetchers that never run a page's JavaScript are only seen this
 way. The SDK forwards raw input and remembers what the server said; it never
-classifies a user agent, never checks an address against a list and never
-filters requests by what the visitor claims to be.
+classifies a user agent and never filters requests by what the visitor claims
+to be.
 
 Nothing here runs on the request the customer is serving: :meth:`lookup` reads
 memory only, reporting adds to a bounded buffer, and a background flusher
@@ -359,8 +359,9 @@ class _BaseSightings:
         Reads memory only: it never waits on the network and never raises.
         The answer is there once an earlier request with the same user agent,
         address and ``Signature-Agent`` was reported and answered, until its
-        ``ttl`` runs out. A signed request is checked every time, so it is
-        always :data:`AGENT_UNKNOWN` here. Serve :data:`AGENT_UNKNOWN` as
+        ``ttl`` runs out. A request carrying ``Signature`` and
+        ``Signature-Input`` is never remembered, so it is always
+        :data:`AGENT_UNKNOWN` here. Serve :data:`AGENT_UNKNOWN` as
         usual.
 
         Args:
@@ -473,7 +474,7 @@ class _BaseSightings:
 
     @staticmethod
     def _signature_header(request: ProxyRequest, name: str) -> Optional[str]:
-        """A Web Bot Auth header, or None when absent, blank or over the limit."""
+        """A signature header, or None when absent, blank or over the limit."""
         value = request.headers.get(name)
         if not value or not value.strip(" \t"):
             return None
@@ -778,7 +779,7 @@ class AgentSightings(_BaseSightings):
     Mount :meth:`wsgi` or :meth:`asgi` around your application. After each
     response whose content type is HTML (or that is ``/robots.txt``,
     ``/llms.txt`` or ``/llms-full.txt``) it records the request's user agent,
-    address, host, method and Web Bot Auth headers in a bounded buffer. A
+    address, host, method and ``Signature`` headers in a bounded buffer. A
     daemon thread sends the buffer to Fingerly, and :meth:`lookup` answers
     later requests from what the server said, without waiting on the network.
 
