@@ -68,7 +68,14 @@ def test_a_wrong_typed_optional_field_reads_as_absent() -> None:
         visitor_kind=7,
         document="x",
         triggers=[{"signal": "vpn", "weight": "9", "confidence": 3}],
-        ai={"name": None, "provider": 5, "declared": "false", "verification": 1},
+        ai={
+            "id": 3,
+            "name": None,
+            "provider": 5,
+            "provider_name": [],
+            "declared": "false",
+            "verification": 1,
+        },
     )
     event = client_answering(body).events.get("req")
     assert event.tag is None
@@ -80,7 +87,8 @@ def test_a_wrong_typed_optional_field_reads_as_absent() -> None:
     assert event.triggers[0].weight == 0
     assert event.triggers[0].confidence is None
     assert event.ai is not None
-    assert (event.ai.name, event.ai.provider) == ("", "")
+    assert (event.ai.id, event.ai.provider) == (None, None)
+    assert (event.ai.name, event.ai.provider_name) == ("", "")
     assert event.ai.declared is False
     assert event.ai.verification.method == ""
     assert event.raw["tag"] == 5

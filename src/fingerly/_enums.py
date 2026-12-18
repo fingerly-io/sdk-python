@@ -164,6 +164,134 @@ class VisitorKind(_StrEnum):
     UNKNOWN = "unknown"
 
 
+class AIAgentId(_StrEnum):
+    """The agent identifiers ``AIAgent.id`` holds, one per known AI agent.
+
+    Code compares ``AIAgent.id`` with these, never ``AIAgent.name``, which is
+    display text and may change. An identifier names a claim, not a verified
+    identity: a decision to let an agent in also checks that
+    ``AIAgent.verification.result`` is ``AIVerificationResult.PASS``. The
+    ``ai_agent`` filter of ``events.list`` takes the same values.
+
+    - ``GPTBOT``: GPTBot, from OpenAI.
+    - ``OAI_SEARCHBOT``: OAI-SearchBot, from OpenAI.
+    - ``CHATGPT_USER``: ChatGPT-User, from OpenAI.
+    - ``CHATGPT_AGENT``: ChatGPT agent, from OpenAI.
+    - ``CLAUDE_AGENT``: Claude-Agent, from Anthropic.
+    - ``CLAUDE_USER``: Claude-User, from Anthropic.
+    - ``CLAUDE_SEARCHBOT``: Claude-SearchBot, from Anthropic.
+    - ``CLAUDEBOT``: ClaudeBot, from Anthropic.
+    - ``CLAUDE_WEB``: Claude-Web, from Anthropic.
+    - ``ANTHROPIC_AI``: Anthropic-AI, from Anthropic.
+    - ``GOOGLE_AGENT``: Google-Agent, from Google.
+    - ``GOOGLE_NOTEBOOKLM``: Google-NotebookLM, from Google.
+    - ``GEMINI_DEEP_RESEARCH``: Gemini-Deep-Research, from Google.
+    - ``GOOGLE_CLOUDVERTEXBOT``: Google-CloudVertexBot, from Google.
+    - ``PERPLEXITY_USER``: Perplexity-User, from Perplexity.
+    - ``PERPLEXITYBOT``: PerplexityBot, from Perplexity.
+    - ``META_EXTERNALFETCHER``: Meta-ExternalFetcher, from Meta.
+    - ``META_EXTERNALAGENT``: Meta-ExternalAgent, from Meta.
+    - ``META_WEBINDEXER``: Meta-WebIndexer, from Meta.
+    - ``AMZN_USER``: Amzn-User, from Amazon.
+    - ``AMZN_SEARCHBOT``: Amzn-SearchBot, from Amazon.
+    - ``AMAZONBOT``: Amazonbot, from Amazon.
+    - ``MISTRALAI_USER``: MistralAI-User, from Mistral AI.
+    - ``DUCKASSISTBOT``: DuckAssistBot, from DuckDuckGo.
+    - ``BYTESPIDER``: Bytespider, from ByteDance.
+    - ``CCBOT``: CCBot, from Common Crawl.
+    - ``YOUBOT``: YouBot, from You.com.
+    - ``DIFFBOT``: Diffbot, from Diffbot.
+    - ``COHERE_AI``: Cohere-AI, from Cohere.
+    - ``TIMPIBOT``: Timpibot, from Timpi.
+    - ``OMGILI``: Omgili, from Webz.io.
+    - ``IMAGESIFTBOT``: ImagesiftBot, from ImageSift.
+    - ``AI2BOT``: AI2Bot, from the Allen Institute for AI.
+    - ``BROWSERBASE``: Browserbase, the hosted browser platform itself.
+    """
+
+    GPTBOT = "gptbot"
+    OAI_SEARCHBOT = "oai-searchbot"
+    CHATGPT_USER = "chatgpt-user"
+    CHATGPT_AGENT = "chatgpt-agent"
+    CLAUDE_AGENT = "claude-agent"
+    CLAUDE_USER = "claude-user"
+    CLAUDE_SEARCHBOT = "claude-searchbot"
+    CLAUDEBOT = "claudebot"
+    CLAUDE_WEB = "claude-web"
+    ANTHROPIC_AI = "anthropic-ai"
+    GOOGLE_AGENT = "google-agent"
+    GOOGLE_NOTEBOOKLM = "google-notebooklm"
+    GEMINI_DEEP_RESEARCH = "gemini-deep-research"
+    GOOGLE_CLOUDVERTEXBOT = "google-cloudvertexbot"
+    PERPLEXITY_USER = "perplexity-user"
+    PERPLEXITYBOT = "perplexitybot"
+    META_EXTERNALFETCHER = "meta-externalfetcher"
+    META_EXTERNALAGENT = "meta-externalagent"
+    META_WEBINDEXER = "meta-webindexer"
+    AMZN_USER = "amzn-user"
+    AMZN_SEARCHBOT = "amzn-searchbot"
+    AMAZONBOT = "amazonbot"
+    MISTRALAI_USER = "mistralai-user"
+    DUCKASSISTBOT = "duckassistbot"
+    BYTESPIDER = "bytespider"
+    CCBOT = "ccbot"
+    YOUBOT = "youbot"
+    DIFFBOT = "diffbot"
+    COHERE_AI = "cohere-ai"
+    TIMPIBOT = "timpibot"
+    OMGILI = "omgili"
+    IMAGESIFTBOT = "imagesiftbot"
+    AI2BOT = "ai2bot"
+    BROWSERBASE = "browserbase"
+
+
+class AIProvider(_StrEnum):
+    """The provider identifiers ``AIAgent.provider`` holds, one per operator.
+
+    Code compares ``AIAgent.provider`` with these, never
+    ``AIAgent.provider_name``, which is display text. The ``ai_provider``
+    filter of ``events.list`` takes the same values.
+
+    - ``OPENAI``: OpenAI.
+    - ``ANTHROPIC``: Anthropic.
+    - ``GOOGLE``: Google.
+    - ``PERPLEXITY``: Perplexity.
+    - ``META``: Meta.
+    - ``AMAZON``: Amazon.
+    - ``MISTRAL_AI``: Mistral AI.
+    - ``DUCKDUCKGO``: DuckDuckGo.
+    - ``BYTEDANCE``: ByteDance.
+    - ``COMMON_CRAWL``: Common Crawl.
+    - ``YOU_COM``: You.com.
+    - ``DIFFBOT``: Diffbot.
+    - ``COHERE``: Cohere.
+    - ``TIMPI``: Timpi.
+    - ``WEBZ_IO``: Webz.io.
+    - ``IMAGESIFT``: ImageSift.
+    - ``ALLEN_INSTITUTE_FOR_AI``: Allen Institute for AI.
+    - ``BROWSERBASE``: Browserbase.
+    """
+
+    OPENAI = "openai"
+    ANTHROPIC = "anthropic"
+    GOOGLE = "google"
+    PERPLEXITY = "perplexity"
+    META = "meta"
+    AMAZON = "amazon"
+    MISTRAL_AI = "mistral-ai"
+    DUCKDUCKGO = "duckduckgo"
+    BYTEDANCE = "bytedance"
+    COMMON_CRAWL = "common-crawl"
+    YOU_COM = "you-com"
+    DIFFBOT = "diffbot"
+    COHERE = "cohere"
+    TIMPI = "timpi"
+    WEBZ_IO = "webz-io"
+    IMAGESIFT = "imagesift"
+    ALLEN_INSTITUTE_FOR_AI = "allen-institute-for-ai"
+    BROWSERBASE = "browserbase"
+
+
 class AIPurpose(_StrEnum):
     """What an AI agent's operator says its traffic is for, ``AIAgent.purpose``.
 

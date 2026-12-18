@@ -167,10 +167,20 @@ class AIAgent:
     Closed sets stay typed ``str`` like the other server fields, so a value a
     newer server adds still parses.
 
+    ``id`` and ``provider`` are what code compares; ``name`` and
+    ``provider_name`` are display text. ``id`` names a claim, not a verified
+    identity, so a decision to let an agent in also checks that
+    ``verification.result`` is ``AIVerificationResult.PASS``.
+
     Attributes:
-        name: The agent as its operator names it, such as ``ChatGPT-User``.
-        provider: The company that operates it, such as ``OpenAI``. An open
-            string, not an enum.
+        id: The agent identifier, an :class:`AIAgentId` value such as
+            ``chatgpt-agent``. Present exactly when ``declared`` is true,
+            otherwise None.
+        name: The agent's label, display text such as ``ChatGPT agent``.
+        provider: The provider identifier of the company that operates it,
+            an :class:`AIProvider` value such as ``openai``. Present exactly
+            when ``declared`` is true, otherwise None.
+        provider_name: The provider's label, display text such as ``OpenAI``.
         purpose: What its traffic is for, an :class:`AIPurpose` value.
         runtime: Where it runs, an :class:`AIRuntime` value.
         declared: True when the agent named itself, in its user agent or a
@@ -178,8 +188,10 @@ class AIAgent:
         verification: How its claim was checked, and what that found.
     """
 
+    id: Optional[str]
     name: str
-    provider: str
+    provider: Optional[str]
+    provider_name: str
     purpose: str
     runtime: str
     declared: bool
@@ -748,8 +760,9 @@ def _parse_attestation(payload: Mapping[str, Any]) -> Attestation:
 def _parse_ai(payload: Any) -> Optional[AIAgent]:
     """Builds the :class:`AIAgent` of an ``ai_bot`` event, or None when absent.
 
-    Values are kept as sent, so an unknown purpose, runtime or verification
-    value parses.
+    Values are kept as sent, so an unknown identifier, purpose, runtime or
+    verification value parses. ``id`` and ``provider`` are None when absent,
+    as they are for an undeclared agent.
     """
     if not isinstance(payload, Mapping):
         return None
@@ -758,8 +771,10 @@ def _parse_ai(payload: Any) -> Optional[AIAgent]:
         verification_raw if isinstance(verification_raw, Mapping) else {}
     )
     return AIAgent(
+        id=_optional(payload, "id", str),
         name=_text(payload, "name"),
-        provider=_text(payload, "provider"),
+        provider=_optional(payload, "provider", str),
+        provider_name=_text(payload, "provider_name"),
         purpose=_text(payload, "purpose"),
         runtime=_text(payload, "runtime"),
         declared=_flag(payload, "declared"),

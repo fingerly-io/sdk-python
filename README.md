@@ -32,7 +32,7 @@ Two clients share one API: `Fingerly` for synchronous code such as Django and Fl
 **2. Install.**
 
 ```sh
-pip install "fingerly>=0.6.0"
+pip install "fingerly>=0.7.0"
 ```
 
 **3. Read an event.**
@@ -168,7 +168,7 @@ if event.suspect_level == SuspectLevel.HIGH or Signal.FINGERPRINT_SUPPRESSED in 
 ```
 - `suspect_score` is `None` when the request was not scored, and must not be treated as zero.
 - `project_id` is the UUID string of the Fingerly project the event belongs to, on both `events.get` and the rows of `events.list`; it is `None` when an older server does not send it.
-- `visitor_kind` says what sort of client made the request; compare it with `VisitorKind`. When it is `VisitorKind.AI_BOT`, `event.ai` is an `AIAgent`: `name` and `provider` (plain strings, such as `ChatGPT-User` and `OpenAI`), `purpose` (`AIPurpose`), `runtime` (`AIRuntime`), `declared`, and `verification` with `method` (`AIVerificationMethod`) and `result` (`AIVerificationResult`). On every other event `ai` is `None`. The agent is named by a Web Bot Auth signature when the request carried one, otherwise by its user agent. `verification` says how far that was checked: `AIVerificationMethod.SIGNATURE` (the operator's published key signed the request) or `AIVerificationMethod.IP_LIST` (the address is inside the operator's published ranges), with result `AIVerificationResult.PASS`, `AIVerificationResult.FAIL` (the name was borrowed), or `AIVerificationResult.NOT_ATTEMPTED` with method `AIVerificationMethod.NONE` (the operator publishes nothing to check against, or it could not be checked; the name is then only the client's claim). Only clients that run the browser SDK produce events, so a crawler that does not run JavaScript never appears. `events.list` narrows by `kind`, `ai_provider` (exact and case sensitive, as events name it) and `ai_purpose`, next to `visitor` and `level`:
+- `visitor_kind` says what sort of client made the request; compare it with `VisitorKind`. When it is `VisitorKind.AI_BOT`, `event.ai` is an `AIAgent`: `id` (`AIAgentId`, such as `AIAgentId.CHATGPT_AGENT` for `chatgpt-agent`) and `provider` (`AIProvider`, such as `AIProvider.OPENAI` for `openai`), the identifiers code compares, present exactly when `declared` is true and otherwise `None`; `name` and `provider_name`, display text such as `ChatGPT agent` and `OpenAI`, never compared; `purpose` (`AIPurpose`), `runtime` (`AIRuntime`), `declared`, and `verification` with `method` (`AIVerificationMethod`) and `result` (`AIVerificationResult`). On every other event `ai` is `None`. `id` names a claim, not a verified identity, so a decision to let an agent in also checks that `verification.result` is `AIVerificationResult.PASS`. The agent is named by a Web Bot Auth signature when the request carried one, otherwise by its user agent. `verification` says how far that was checked: `AIVerificationMethod.SIGNATURE` (the operator's published key signed the request) or `AIVerificationMethod.IP_LIST` (the address is inside the operator's published ranges), with result `AIVerificationResult.PASS`, `AIVerificationResult.FAIL` (the name was borrowed), or `AIVerificationResult.NOT_ATTEMPTED` with method `AIVerificationMethod.NONE` (the operator publishes nothing to check against, or it could not be checked; the name is then only the client's claim). Only clients that run the browser SDK produce events, so a crawler that does not run JavaScript never appears. `events.list` narrows by `kind`, `ai_agent` (an `AIAgentId`), `ai_provider` (an `AIProvider`: an identifier such as `openai`, not a label) and `ai_purpose`, next to `visitor` and `level`; an `ai_agent` or `ai_provider` value the API does not know is answered with a 422 `invalid_window`. A look at AI traffic in general decides by `purpose`:
 
 ```python
 from fingerly import AIPurpose, VisitorKind
@@ -176,8 +176,24 @@ from fingerly import AIPurpose, VisitorKind
 page = fingerly.events.list(kind=VisitorKind.AI_BOT, ai_purpose=AIPurpose.USER_FETCH)
 for event in page.rows:
     if event.ai is not None:
-        print(event.ai.provider, event.ai.name)
+        print(event.ai.provider_name, event.ai.name)
 ```
+
+A decision about one agent compares `id` with its constant and checks the verification:
+
+```python
+from fingerly import AIAgentId, AIVerificationResult
+
+if (
+    event.ai is not None
+    and event.ai.id == AIAgentId.CHATGPT_AGENT
+    and event.ai.verification.result == AIVerificationResult.PASS
+):
+    # OpenAI's agent, verified
+    allow_agent(event)
+```
+- `AIAgentId` holds every agent identifier, in catalogue order: `GPTBOT`, `OAI_SEARCHBOT`, `CHATGPT_USER`, `CHATGPT_AGENT`, `CLAUDE_AGENT`, `CLAUDE_USER`, `CLAUDE_SEARCHBOT`, `CLAUDEBOT`, `CLAUDE_WEB`, `ANTHROPIC_AI`, `GOOGLE_AGENT`, `GOOGLE_NOTEBOOKLM`, `GEMINI_DEEP_RESEARCH`, `GOOGLE_CLOUDVERTEXBOT`, `PERPLEXITY_USER`, `PERPLEXITYBOT`, `META_EXTERNALFETCHER`, `META_EXTERNALAGENT`, `META_WEBINDEXER`, `AMZN_USER`, `AMZN_SEARCHBOT`, `AMAZONBOT`, `MISTRALAI_USER`, `DUCKASSISTBOT`, `BYTESPIDER`, `CCBOT`, `YOUBOT`, `DIFFBOT`, `COHERE_AI`, `TIMPIBOT`, `OMGILI`, `IMAGESIFTBOT`, `AI2BOT` and `BROWSERBASE`. Each member's value is its name in lower case with `-` for `_`, such as `AIAgentId.OAI_SEARCHBOT` for `oai-searchbot`.
+- `AIProvider` holds every provider identifier: `OPENAI`, `ANTHROPIC`, `GOOGLE`, `PERPLEXITY`, `META`, `AMAZON`, `MISTRAL_AI`, `DUCKDUCKGO`, `BYTEDANCE`, `COMMON_CRAWL`, `YOU_COM`, `DIFFBOT`, `COHERE`, `TIMPI`, `WEBZ_IO`, `IMAGESIFT`, `ALLEN_INSTITUTE_FOR_AI` and `BROWSERBASE`, valued the same way (`AIProvider.MISTRAL_AI` is `mistral-ai`). Both sets stay open like the other enums: an identifier a newer server adds still parses.
 - `Event` declares every documented field as an attribute and falls back to the decoded body for fields added later, so a new server field needs no SDK upgrade.
 
 ### Errors
@@ -330,7 +346,7 @@ Responses are marked `no-store`. A redirect is never followed, whatever transpor
 
 Incoming headers follow the sanitize-and-restore sequence: all incoming `x-fingerly-*`, `cookie` and `authorization` headers are stripped, restoring `x-fingerly-sdk-platform` only when it matches an exact lowercase native or bridge platform (`ios`, `android`, `react-native`, `react-native-ios`, `react-native-android`, `flutter`, `flutter-ios`, `flutter-android`, `lynx-ios`, `lynx-android`, `capacitor`, `kotlin-multiplatform`). Requests carrying neither `Origin` nor a validated `x-fingerly-sdk-platform` are rejected locally with `400` (`missing_origin`), and `x-fingerly-origin` is never synthesized from `Host`, `Referer` or the request URL. Exactly one channel goes upstream: a request with an `Origin` is forwarded as a browser call with `x-fingerly-origin` and without the platform header, as the API treats the same request sent to it directly.
 
-Alongside verified proxy metadata (`x-fingerly-host` included), only `content-type`, `x-api-key`, `user-agent`, `idempotency-key`, `sec-fetch-*`, `sec-ch-ua-*` and the Web Bot Auth `signature`, `signature-input` and `signature-agent` (each dropped when over 4096 bytes) are forwarded. Customer cookies and authorization headers are never passed on. The proxy reports itself upstream as `python/0.6.0` in `x-fingerly-proxy-version`, which the dashboard shows per proxy, and sends `fingerly-python/0.6.0` as its user agent.
+Alongside verified proxy metadata (`x-fingerly-host` included), only `content-type`, `x-api-key`, `user-agent`, `idempotency-key`, `sec-fetch-*`, `sec-ch-ua-*` and the Web Bot Auth `signature`, `signature-input` and `signature-agent` (each dropped when over 4096 bytes) are forwarded. Customer cookies and authorization headers are never passed on. The proxy reports itself upstream as `python/0.7.0` in `x-fingerly-proxy-version`, which the dashboard shows per proxy, and sends `fingerly-python/0.7.0` as its user agent.
 
 Back to the browser it relays only `content-type`, `x-request-id`, `ratelimit-limit`, `ratelimit-remaining` and `retry-after`, plus its own `cache-control: no-store` and a `content-length` for the decoded body. A content blocker can match a response header by name, so an allowlist is what keeps anything naming Fingerly off the page.
 

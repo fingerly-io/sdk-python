@@ -23,6 +23,8 @@ from ._client import (
     Fingerly,
 )
 from ._enums import (
+    AIAgentId,
+    AIProvider,
     AIPurpose,
     AIRuntime,
     AIVerificationMethod,
@@ -87,6 +89,8 @@ __all__ = [
     "AGENT_UNKNOWN",
     "SIGNAL_NAMES",
     "AIAgent",
+    "AIAgentId",
+    "AIProvider",
     "AIPurpose",
     "AIRuntime",
     "AIVerification",

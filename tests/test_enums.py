@@ -21,6 +21,8 @@ from conftest import Recorder, event_body, json_response
 import fingerly
 from fingerly import (
     SIGNAL_NAMES,
+    AIAgentId,
+    AIProvider,
     AIPurpose,
     AIRuntime,
     AIVerificationMethod,
@@ -132,6 +134,65 @@ SERVER_SIGNALS = {
     "web_ticket_missing",
 }
 
+# server/domain/agent/catalogue.go (agent and provider identifiers),
+# in catalogue order. contract/openapi.json declares the same two sets.
+AI_AGENT_IDS = [
+    "gptbot",
+    "oai-searchbot",
+    "chatgpt-user",
+    "chatgpt-agent",
+    "claude-agent",
+    "claude-user",
+    "claude-searchbot",
+    "claudebot",
+    "claude-web",
+    "anthropic-ai",
+    "google-agent",
+    "google-notebooklm",
+    "gemini-deep-research",
+    "google-cloudvertexbot",
+    "perplexity-user",
+    "perplexitybot",
+    "meta-externalfetcher",
+    "meta-externalagent",
+    "meta-webindexer",
+    "amzn-user",
+    "amzn-searchbot",
+    "amazonbot",
+    "mistralai-user",
+    "duckassistbot",
+    "bytespider",
+    "ccbot",
+    "youbot",
+    "diffbot",
+    "cohere-ai",
+    "timpibot",
+    "omgili",
+    "imagesiftbot",
+    "ai2bot",
+    "browserbase",
+]
+AI_PROVIDERS = [
+    "openai",
+    "anthropic",
+    "google",
+    "perplexity",
+    "meta",
+    "amazon",
+    "mistral-ai",
+    "duckduckgo",
+    "bytedance",
+    "common-crawl",
+    "you-com",
+    "diffbot",
+    "cohere",
+    "timpi",
+    "webz-io",
+    "imagesift",
+    "allen-institute-for-ai",
+    "browserbase",
+]
+
 PINNED: dict[type[Enum], set[str]] = {
     Signal: SERVER_SIGNALS,
     # server/models/enums.go (SuspectLevel).
@@ -199,6 +260,8 @@ PINNED: dict[type[Enum], set[str]] = {
     VisitorKind: {"human", "ai_bot", "automation", "search_crawler", "unknown"},
     # server/models/ai.go (AIPurpose, AIRuntime, AIVerificationMethod and
     # AIVerificationResult).
+    AIAgentId: set(AI_AGENT_IDS),
+    AIProvider: set(AI_PROVIDERS),
     AIPurpose: {"training", "search", "user_fetch", "agent"},
     AIRuntime: {"provider_cloud", "hosted_browser", "user_device"},
     AIVerificationMethod: {"signature", "ip_list", "reverse_dns", "none"},
@@ -299,6 +362,16 @@ class TestPinnedValues:
     def test_signal_names_is_every_signal_in_order(self) -> None:
         assert [member.value for member in Signal] == list(SIGNAL_NAMES)
 
+    @pytest.mark.parametrize(
+        ("enum", "pinned"),
+        [(AIAgentId, AI_AGENT_IDS), (AIProvider, AI_PROVIDERS)],
+        ids=["AIAgentId", "AIProvider"],
+    )
+    def test_ai_identifiers_keep_catalogue_order(
+        self, enum: type[Enum], pinned: list[str]
+    ) -> None:
+        assert [member.value for member in enum] == pinned
+
     def test_every_enum_is_exported(self) -> None:
         for enum in ENUMS:
             assert enum.__name__ in fingerly.__all__
@@ -350,6 +423,19 @@ class TestServerSources:
         assert _go_constants("models/ai.go", enum.__name__) == {
             member.value for member in enum
         }
+
+    def test_ai_agent_ids_and_providers(self) -> None:
+        catalogue = "domain/agent/catalogue.go"
+        agents = _go_block(catalogue, r"var agentRecords = \[\]agentRecord\{(.*?)\n\}")
+        assert re.findall(r'\{"([a-z0-9-]+)", "[^"]*", "[a-z0-9-]+",', agents) == [
+            member.value for member in AIAgentId
+        ]
+        providers = _go_block(
+            catalogue, r"var providerRecords = \[\]providerRecord\{(.*?)\n\}"
+        )
+        assert re.findall(r'\{"([a-z0-9-]+)", "[^"]*"\}', providers) == [
+            member.value for member in AIProvider
+        ]
 
     def test_attestation(self) -> None:
         trust = "services/android_trust.go"
@@ -453,10 +539,12 @@ class TestStringBehaviour:
         ) as client:
             client.events.list(
                 kind=VisitorKind.AI_BOT,
-                ai_provider="OpenAI",
+                ai_provider=AIProvider.OPENAI,
                 ai_purpose=AIPurpose.USER_FETCH,
+                ai_agent=AIAgentId.CHATGPT_AGENT,
             )
         params = dict(recorder.requests[0].url.params)
         assert params["kind"] == "ai_bot"
-        assert params["ai_provider"] == "OpenAI"
+        assert params["ai_provider"] == "openai"
         assert params["ai_purpose"] == "user_fetch"
+        assert params["ai_agent"] == "chatgpt-agent"

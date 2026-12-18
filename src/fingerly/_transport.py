@@ -82,6 +82,7 @@ def list_params(
     kind: Optional[str] = None,
     ai_provider: Optional[str] = None,
     ai_purpose: Optional[str] = None,
+    ai_agent: Optional[str] = None,
 ) -> dict[str, str]:
     """Builds the query for a listing, omitting filters the caller left unset.
 
@@ -110,6 +111,8 @@ def list_params(
         params["ai_provider"] = str(ai_provider)
     if ai_purpose is not None:
         params["ai_purpose"] = str(ai_purpose)
+    if ai_agent is not None:
+        params["ai_agent"] = str(ai_agent)
     return params
 
 

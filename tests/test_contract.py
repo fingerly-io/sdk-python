@@ -20,6 +20,8 @@ from referencing.jsonschema import DRAFT202012
 from fingerly import (
     SIGNAL_NAMES,
     AIAgent,
+    AIAgentId,
+    AIProvider,
     AIPurpose,
     AIRuntime,
     AIVerification,
@@ -144,8 +146,10 @@ class TestAIAgentFixture:
 
         assert event.visitor_kind == VisitorKind.AI_BOT
         assert event.ai == AIAgent(
+            id=AIAgentId.CHATGPT_USER,
             name="ChatGPT-User",
-            provider="OpenAI",
+            provider=AIProvider.OPENAI,
+            provider_name="OpenAI",
             purpose=AIPurpose.USER_FETCH,
             runtime=AIRuntime.PROVIDER_CLOUD,
             declared=True,
@@ -161,9 +165,27 @@ class TestAIAgentFixture:
         assert event.visitor_kind != VisitorKind.AI_BOT
         assert event.ai is None
 
+    def test_reads_an_undeclared_agent_without_identifiers(self) -> None:
+        body = copy.deepcopy(response("ai_agent")["body"])
+        del body["ai"]["id"]
+        del body["ai"]["provider"]
+        body["ai"]["declared"] = False
+        body["ai"]["runtime"] = AIRuntime.USER_DEVICE.value
+        validator_for(response("ai_agent")["schema"]).validate(body)
+        event = read_event(body)
+
+        assert event.ai is not None
+        assert event.ai.id is None
+        assert event.ai.provider is None
+        assert event.ai.name == "ChatGPT-User"
+        assert event.ai.provider_name == "OpenAI"
+        assert event.ai.declared is False
+
     def test_values_a_newer_server_adds_still_parse(self) -> None:
         body = copy.deepcopy(response("ai_agent")["body"])
         body["visitor_kind"] = "a_future_kind"
+        body["ai"]["id"] = "a-future-agent"
+        body["ai"]["provider"] = "a-future-provider"
         body["ai"]["purpose"] = "a_future_purpose"
         body["ai"]["runtime"] = "a_future_runtime"
         body["ai"]["verification"] = {
@@ -174,11 +196,35 @@ class TestAIAgentFixture:
 
         assert event.visitor_kind == "a_future_kind"
         assert event.ai is not None
+        assert event.ai.id == "a-future-agent"
+        assert event.ai.provider == "a-future-provider"
         assert event.ai.purpose == "a_future_purpose"
         assert event.ai.runtime == "a_future_runtime"
         assert event.ai.verification == AIVerification(
             method="a_future_method", result="a_future_result"
         )
+
+
+class TestAIIdentifierSets:
+    """The constants are exactly the closed sets the public document declares."""
+
+    def test_agent_ids_match_the_contract(self) -> None:
+        agent = SPEC["components"]["schemas"]["AIAgentOut"]["properties"]
+        assert [member.value for member in AIAgentId] == agent["id"]["enum"]
+
+    def test_providers_match_the_contract(self) -> None:
+        agent = SPEC["components"]["schemas"]["AIAgentOut"]["properties"]
+        assert [member.value for member in AIProvider] == agent["provider"]["enum"]
+
+    @pytest.mark.parametrize(
+        ("name", "enum"),
+        [("ai_agent", AIAgentId), ("ai_provider", AIProvider)],
+        ids=["ai_agent", "ai_provider"],
+    )
+    def test_event_filters_take_the_same_sets(self, name: str, enum: Any) -> None:
+        parameters = SPEC["paths"]["/api/v1/events"]["get"]["parameters"]
+        parameter = next(row for row in parameters if row.get("name") == name)
+        assert [member.value for member in enum] == parameter["schema"]["enum"]
 
 
 class TestWebhookFixtures:

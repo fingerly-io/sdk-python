@@ -110,8 +110,10 @@ def answering(
                         "visitor_kind": visitor_kind,
                         "agent": "GPTBot",
                         "ai": {
+                            "id": "gptbot",
                             "name": "GPTBot",
-                            "provider": "OpenAI",
+                            "provider": "openai",
+                            "provider_name": "OpenAI",
                             "purpose": "training",
                             "runtime": "provider_cloud",
                             "declared": True,
