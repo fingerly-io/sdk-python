@@ -453,7 +453,12 @@
       "CheckOut": {
         "properties": {
           "confidence": {
-            "description": "When result is found: low, medium or high, the strongest among the group's triggers",
+            "description": "When result is found: low, medium or high, the strongest among the group's triggers. New values can be added within API v1, so accept values not listed here.",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
             "type": "string"
           },
           "partial": {
@@ -465,7 +470,12 @@
             "type": "string"
           },
           "result": {
-            "description": "found, not_found or not_checked. not_found means checked and not found; it does not mean proven absent",
+            "description": "found, not_found or not_checked. not_found means checked and not found; it does not mean proven absent. New values can be added within API v1, so accept values not listed here.",
+            "enum": [
+              "found",
+              "not_found",
+              "not_checked"
+            ],
             "type": "string"
           }
         },
@@ -1217,9 +1227,6 @@
             "type": "string"
           },
           "group": {
-            "type": "string"
-          },
-          "signal": {
             "description": "New values can be added within API v1, so accept values not listed here.",
             "enum": [
               "tor",
@@ -1258,6 +1265,74 @@
               "secondary_user_profile",
               "private_profile",
               "network_anomaly"
+            ],
+            "type": "string"
+          },
+          "signal": {
+            "description": "New values can be added within API v1, so accept values not listed here.",
+            "enum": [
+              "incognito",
+              "private_recurrence",
+              "tampering",
+              "antidetect_browser",
+              "automation",
+              "fetch_metadata_missing",
+              "web_ticket_missing",
+              "web_ticket_invalid",
+              "bad_bot",
+              "ai_spoofed",
+              "device_farm",
+              "high_activity",
+              "virtual_machine",
+              "fingerprint_suppressed",
+              "identity_obfuscated",
+              "embedded_web_view",
+              "privacy_settings",
+              "remote_control",
+              "developer_tools",
+              "geo_mismatch",
+              "device_inconsistent",
+              "report_incomplete",
+              "vpn_public",
+              "vpn_os_mismatch",
+              "vpn_relay",
+              "vpn_low_confidence",
+              "vpn_medium_confidence",
+              "vpn_high_confidence",
+              "tor",
+              "proxy",
+              "residential_proxy",
+              "residential_proxy_low_confidence",
+              "residential_proxy_medium_confidence",
+              "residential_proxy_high_confidence",
+              "ip_blocklist_email_spam",
+              "ip_blocklist_attack_source",
+              "ip_abuser",
+              "datacenter_ip",
+              "bogon_ip",
+              "anycast_ip",
+              "emulator",
+              "root_apps",
+              "bootloader_unlocked",
+              "app_cloner",
+              "play_device_integrity_failed",
+              "play_app_unrecognized",
+              "device_activity_high",
+              "device_activity_very_high",
+              "frida",
+              "mitm_attack",
+              "active_call",
+              "attestation_failed",
+              "attestation_missing",
+              "attestation_downgrade",
+              "probe_errors",
+              "custom_root_ca",
+              "secondary_user_profile",
+              "private_profile",
+              "vpn_mobile",
+              "jailbreak",
+              "simulator",
+              "repeated_reinstall"
             ],
             "type": "string"
           },
