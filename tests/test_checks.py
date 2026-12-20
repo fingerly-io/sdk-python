@@ -98,12 +98,25 @@ class TestEventChecksFixture:
             last_seen_at=datetime(2026, 9, 17, 11, 0, 0, tzinfo=timezone.utc),
         )
 
-    def test_reads_both_velocity_windows(self) -> None:
+    def test_reads_every_velocity_window(self) -> None:
         velocity = read(EVENT_CHECKS).velocity
         assert velocity == Velocity(
             events=VelocityWindow(minutes_5=1, hours_1=3, hours_24=12),
             ip_events=VelocityWindow(minutes_5=2, hours_1=7, hours_24=40),
+            distinct_networks=VelocityWindow(minutes_5=1, hours_1=2, hours_24=3),
+            distinct_countries=VelocityWindow(minutes_5=1, hours_1=1, hours_24=2),
         )
+
+    def test_reads_velocity_without_the_distinct_windows(self) -> None:
+        body = copy.deepcopy(EVENT_CHECKS)
+        del body["velocity"]["distinct_networks"]
+        del body["velocity"]["distinct_countries"]
+        velocity = read(body).velocity
+        assert velocity is not None
+        assert velocity.distinct_networks is None
+        assert velocity.distinct_countries is None
+        assert velocity.events == VelocityWindow(minutes_5=1, hours_1=3, hours_24=12)
+        assert velocity.ip_events == VelocityWindow(minutes_5=2, hours_1=7, hours_24=40)
 
     def test_reads_one_trigger_per_signal_with_its_group(self) -> None:
         triggers = read(EVENT_CHECKS).triggers

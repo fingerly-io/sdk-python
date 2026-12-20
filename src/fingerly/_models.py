@@ -202,13 +202,20 @@ class VisitorTimes:
 
 @dataclass(frozen=True)
 class VelocityWindow:
-    """Identification counts over three windows ending at the event.
+    """Counts over three windows ending at the event.
+
+    For ``events`` and ``ip_events`` the windows count identifications and
+    the hour windows are bucketed; for ``distinct_networks`` and
+    ``distinct_countries`` they count distinct values and are exact to the
+    minute.
 
     Attributes:
         minutes_5: Over the last five minutes; for ``ip_events``, the last
             five to ten.
-        hours_1: Over at least the last hour, and at most five minutes more.
-        hours_24: Over at least the last 24 hours, and at most an hour more.
+        hours_1: Over the last hour; for ``events`` and ``ip_events``, at
+            least the last hour and at most five minutes more.
+        hours_24: Over the last 24 hours; for ``events`` and ``ip_events``,
+            at least the last 24 hours and at most an hour more.
     """
 
     minutes_5: int
@@ -218,7 +225,8 @@ class VelocityWindow:
 
 @dataclass(frozen=True)
 class Velocity:
-    """How often this visitor and this address were identified recently.
+    """How often this visitor and this address were identified recently, and
+    how many networks and countries the visitor came from.
 
     Each count includes this event.
 
@@ -228,10 +236,20 @@ class Velocity:
         ip_events: Identifications from this request's address, by any
             visitor, in this project, environment and platform. ``None`` when
             unknown.
+        distinct_networks: Distinct networks (an IPv4 /24 or an IPv6 /40)
+            this visitor came from in this project, environment and platform.
+            Exact to the minute. At most 48, meaning 48 or more; can rarely
+            be one low. A dual-stack visitor or one behind a relay that
+            rotates exits counts each network. ``None`` when unknown.
+        distinct_countries: Distinct countries this visitor came from in this
+            project, environment and platform. Exact to the minute. At most
+            16, meaning 16 or more. ``None`` when unknown.
     """
 
     events: Optional[VelocityWindow] = None
     ip_events: Optional[VelocityWindow] = None
+    distinct_networks: Optional[VelocityWindow] = None
+    distinct_countries: Optional[VelocityWindow] = None
 
 
 @dataclass(frozen=True)
@@ -1025,6 +1043,8 @@ def _parse_velocity(payload: Any) -> Optional[Velocity]:
     return Velocity(
         events=_parse_window(payload.get("events")),
         ip_events=_parse_window(payload.get("ip_events")),
+        distinct_networks=_parse_window(payload.get("distinct_networks")),
+        distinct_countries=_parse_window(payload.get("distinct_countries")),
     )
 
 
