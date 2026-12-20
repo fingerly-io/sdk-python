@@ -29,9 +29,11 @@ class _StrEnum(str, Enum):
 class Signal(_StrEnum):
     """Risk signal and signal-group identifiers.
 
-    ``EventTrigger.signal`` is one of the group names (such as ``VPN``,
-    ``BOT`` or ``ATTESTATION_FAILED``); archived risk reports also carry the
-    raw detector names that feed each group (such as ``VPN_PUBLIC``).
+    One type names both, since some names are both a signal and a group (such
+    as ``DEVICE_FARM``). ``EventTrigger.signal`` is the raw signal that fired
+    (such as ``VPN_PUBLIC``) and ``EventTrigger.group`` is the group it was
+    scored under (such as ``VPN``, ``BOT`` or ``ATTESTATION_FAILED``). The
+    groups are also the keys of ``Event.checks``.
     """
 
     TOR = "tor"
@@ -122,11 +124,48 @@ class SuspectLevel(_StrEnum):
 
 
 class Confidence(_StrEnum):
-    """How sure a detection is, as in ``EventTrigger.confidence``."""
+    """How sure a detection is, as in ``EventTrigger.confidence`` and
+    ``Check.confidence``.
+    """
 
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
+
+
+class CheckResult(_StrEnum):
+    """The ``result`` of one group in ``Event.checks``.
+
+    - ``FOUND``: the event's triggers include a signal of this group.
+    - ``NOT_FOUND``: at least one signal of the group was checked and none
+      fired. It means checked and not found, not proven absent.
+    - ``NOT_CHECKED``: no signal of the group could be checked on this event;
+      ``reason`` says why.
+    """
+
+    FOUND = "found"
+    NOT_FOUND = "not_found"
+    NOT_CHECKED = "not_checked"
+
+
+class CheckReason(_StrEnum):
+    """Why a group in ``Event.checks`` was not checked: its ``reason``.
+
+    - ``NO_HISTORY``: the group needs request history and none could be read.
+    - ``LEARNING``: the group needs the project's learned baseline, which is
+      not active yet.
+    - ``NOT_IN_REPORT``: the evidence the group needs is not in this event.
+    - ``NOT_SUPPORTED``: Fingerly does not check this group on the event's
+      platform yet.
+
+    The server may add reasons, so ``Check.reason`` stays a plain string:
+    compare it with these members and treat any other value as not checked.
+    """
+
+    NO_HISTORY = "no_history"
+    LEARNING = "learning"
+    NOT_IN_REPORT = "not_in_report"
+    NOT_SUPPORTED = "not_supported"
 
 
 class EventState(_StrEnum):
