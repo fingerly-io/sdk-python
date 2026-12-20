@@ -33,6 +33,8 @@ from fingerly import (
     AttestSkippedReason,
     BillingStatus,
     Browser,
+    CheckReason,
+    CheckResult,
     Confidence,
     DeviceKind,
     Environment,
@@ -171,6 +173,7 @@ AI_AGENT_IDS = [
     "imagesiftbot",
     "ai2bot",
     "browserbase",
+    "anchor-browser",
 ]
 AI_PROVIDERS = [
     "openai",
@@ -191,6 +194,7 @@ AI_PROVIDERS = [
     "imagesift",
     "allen-institute-for-ai",
     "browserbase",
+    "anchor-browser",
 ]
 
 PINNED: dict[type[Enum], set[str]] = {
@@ -199,6 +203,9 @@ PINNED: dict[type[Enum], set[str]] = {
     SuspectLevel: {"low", "medium", "high"},
     # server/domain/risk/signals.go (Confidence).
     Confidence: {"low", "medium", "high"},
+    # server/domain/risk/checks.go (CheckResult and CheckReason).
+    CheckResult: {"found", "not_found", "not_checked"},
+    CheckReason: {"no_history", "learning", "not_in_report", "not_supported"},
     # server/models/event.go (EventState).
     EventState: {"pending", "enriched", "unavailable"},
     # server/models/enums.go (Environment).
@@ -397,6 +404,14 @@ class TestServerSources:
     def test_confidence(self) -> None:
         assert _go_constants("domain/risk/signals.go", "Confidence") == {
             member.value for member in Confidence
+        }
+
+    def test_check_results_and_reasons(self) -> None:
+        assert _go_constants("domain/risk/checks.go", "CheckResult") == {
+            member.value for member in CheckResult
+        }
+        assert _go_constants("domain/risk/checks.go", "CheckReason") == {
+            member.value for member in CheckReason
         }
 
     def test_event_states(self) -> None:

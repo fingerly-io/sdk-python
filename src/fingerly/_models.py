@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional, TypeVar
 
@@ -57,19 +57,199 @@ SIGNAL_NAMES: tuple[str, ...] = tuple(signal.value for signal in Signal)
 
 @dataclass(frozen=True)
 class EventTrigger:
-    """One signal group that contributed to an event's suspect score.
+    """One signal that contributed to an event's suspect score.
 
     Attributes:
-        signal: The signal group, such as ``vpn``, ``bot`` or
-            ``attestation_failed``; compare with :class:`Signal` members.
-        weight: The group's combined weight in this score.
+        signal: The raw signal that fired, such as ``vpn_public``; compare
+            with :class:`Signal` members.
+        weight: The signal's weight in this score.
         confidence: ``low``, ``medium`` or ``high``, a :class:`Confidence`
             value.
+        group: The group the signal was scored under, such as ``vpn``, a
+            :class:`Signal` value and a key of ``Event.checks``. Compare
+            this, not ``signal``, with a group. ``None`` from a server that
+            does not send it.
     """
 
     signal: str
     weight: int
     confidence: Optional[str] = None
+    group: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Check:
+    """The answer for one group in ``Event.checks``.
+
+    Attributes:
+        result: ``found``, ``not_found`` or ``not_checked``, a
+            :class:`CheckResult` value. ``not_found`` means checked and not
+            found; it does not mean proven absent.
+        reason: Only with ``not_checked``: why, a :class:`CheckReason` value
+            such as ``no_history``. The server may add reasons, so treat any
+            value as not checked.
+        confidence: Only with ``found``: ``low``, ``medium`` or ``high``, a
+            :class:`Confidence` value, the strongest among the group's
+            triggers.
+        partial: Only with ``not_found``: True when some of the group's
+            signals could not be checked on this event.
+    """
+
+    result: str
+    reason: Optional[str] = None
+    confidence: Optional[str] = None
+    partial: bool = False
+
+
+@dataclass(frozen=True)
+class Checks:
+    """What each signal group found on a scored event.
+
+    One field per group, named by its key, such as ``vpn`` or ``tor``. A
+    group that does not apply on the event's platform is ``None``. A group
+    key this release does not know is kept in ``others``, so a group a newer
+    server adds is not lost; :meth:`get` reads both.
+
+    Attributes:
+        others: Groups this release has no field for, by key.
+    """
+
+    tor: Optional[Check] = None
+    ios_simulator: Optional[Check] = None
+    mitm_attack: Optional[Check] = None
+    frida_detected: Optional[Check] = None
+    virtual_machine: Optional[Check] = None
+    remote_control: Optional[Check] = None
+    datacenter_proxy: Optional[Check] = None
+    ip_blocklist: Optional[Check] = None
+    rooted_device: Optional[Check] = None
+    bootloader_unlocked: Optional[Check] = None
+    jailbroken_device: Optional[Check] = None
+    android_emulator: Optional[Check] = None
+    cloned_app: Optional[Check] = None
+    browser_tampering: Optional[Check] = None
+    fingerprint_suppressed: Optional[Check] = None
+    identity_obfuscated: Optional[Check] = None
+    developer_tools: Optional[Check] = None
+    device_farm: Optional[Check] = None
+    bot: Optional[Check] = None
+    ip_reputation: Optional[Check] = None
+    residential_proxy: Optional[Check] = None
+    privacy_settings: Optional[Check] = None
+    embedded_web_view: Optional[Check] = None
+    high_activity: Optional[Check] = None
+    location_spoofing: Optional[Check] = None
+    vpn: Optional[Check] = None
+    incognito_mode: Optional[Check] = None
+    active_call: Optional[Check] = None
+    attestation_missing: Optional[Check] = None
+    attestation_failed: Optional[Check] = None
+    device_inconsistent: Optional[Check] = None
+    report_incomplete: Optional[Check] = None
+    custom_root_ca: Optional[Check] = None
+    secondary_user_profile: Optional[Check] = None
+    private_profile: Optional[Check] = None
+    network_anomaly: Optional[Check] = None
+    others: Mapping[str, Check] = field(default_factory=dict)
+
+    def get(self, group: str) -> Optional[Check]:
+        """The answer for one group by key, known to this release or not.
+
+        Args:
+            group: A group key, such as ``Signal.VPN``.
+
+        Returns:
+            The group's answer, or None when the event has none for it.
+        """
+        if group in _CHECK_GROUPS:
+            value: Optional[Check] = getattr(self, group)
+            return value
+        return self.others.get(group)
+
+    def items(self) -> list[tuple[str, Check]]:
+        """Every group the event has an answer for, as ``(key, check)``.
+
+        Known groups come first in catalogue order, then ``others``.
+        """
+        known = [
+            (name, check)
+            for name in _CHECK_GROUPS
+            if (check := getattr(self, name)) is not None
+        ]
+        return known + list(self.others.items())
+
+
+#: The group keys :class:`Checks` has a field for, in catalogue order.
+_CHECK_GROUPS: tuple[str, ...] = tuple(
+    item.name for item in fields(Checks) if item.name != "others"
+)
+
+
+@dataclass(frozen=True)
+class VisitorTimes:
+    """When the event's visitor was first and last seen, as of this event.
+
+    Attributes:
+        first_seen_at: When the visitor ID was created in this project.
+        last_seen_at: The last time the visitor was identified before this
+            request; exact within the last 25 hours, otherwise to within a
+            day. ``None`` for a new visitor.
+    """
+
+    first_seen_at: datetime
+    last_seen_at: Optional[datetime] = None
+
+
+@dataclass(frozen=True)
+class VelocityWindow:
+    """Counts over three windows ending at the event.
+
+    For ``events`` and ``ip_events`` the windows count identifications and
+    the hour windows are bucketed; for ``distinct_networks`` and
+    ``distinct_countries`` they count distinct values and are exact to the
+    minute.
+
+    Attributes:
+        minutes_5: Over the last five minutes; for ``ip_events``, the last
+            five to ten.
+        hours_1: Over the last hour; for ``events`` and ``ip_events``, at
+            least the last hour and at most five minutes more.
+        hours_24: Over the last 24 hours; for ``events`` and ``ip_events``,
+            at least the last 24 hours and at most an hour more.
+    """
+
+    minutes_5: int
+    hours_1: int
+    hours_24: int
+
+
+@dataclass(frozen=True)
+class Velocity:
+    """How often this visitor and this address were identified recently, and
+    how many networks and countries the visitor came from.
+
+    Each count includes this event.
+
+    Attributes:
+        events: Identifications of this visitor (an install, in an app) in
+            this project, environment and platform. ``None`` when unknown.
+        ip_events: Identifications from this request's address, by any
+            visitor, in this project, environment and platform. ``None`` when
+            unknown.
+        distinct_networks: Distinct networks (an IPv4 /24 or an IPv6 /40)
+            this visitor came from in this project, environment and platform.
+            Exact to the minute. At most 48, meaning 48 or more; can rarely
+            be one low. A dual-stack visitor or one behind a relay that
+            rotates exits counts each network. ``None`` when unknown.
+        distinct_countries: Distinct countries this visitor came from in this
+            project, environment and platform. Exact to the minute. At most
+            16, meaning 16 or more. ``None`` when unknown.
+    """
+
+    events: Optional[VelocityWindow] = None
+    ip_events: Optional[VelocityWindow] = None
+    distinct_networks: Optional[VelocityWindow] = None
+    distinct_countries: Optional[VelocityWindow] = None
 
 
 @dataclass(frozen=True)
@@ -223,6 +403,13 @@ class Event:
             string. ``None`` when an older server did not send it.
         ai: The AI agent, present only when ``visitor_kind`` is
             ``VisitorKind.AI_BOT``; ``None`` otherwise.
+        checks: What each signal group found, such as
+            ``event.checks.vpn.result == CheckResult.FOUND``. ``None`` on an
+            event that was not scored or comes from a server without it.
+        visitor: When this visitor was first and last seen, as of this
+            event. ``None`` when unknown.
+        velocity: How often this visitor and this address were identified
+            recently. ``None`` when unknown.
         raw: The decoded response body. Fields this SDK does not declare are
             readable as attributes through it.
     """
@@ -258,6 +445,9 @@ class Event:
     visitor_kind: Optional[str] = None
     ai: Optional[AIAgent] = None
     document: Optional[Mapping[str, Any]] = None
+    checks: Optional[Checks] = None
+    visitor: Optional[VisitorTimes] = None
+    velocity: Optional[Velocity] = None
     raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
     @property
@@ -652,6 +842,9 @@ def parse_event(payload: Mapping[str, Any]) -> Event:
         visitor_kind=_optional(payload, "visitor_kind", str),
         ai=_parse_ai(payload.get("ai")),
         document=_optional(payload, "document", Mapping),
+        checks=_parse_checks(payload.get("checks")),
+        visitor=_parse_visitor(payload.get("visitor")),
+        velocity=_parse_velocity(payload.get("velocity")),
         raw=payload,
     )
 
@@ -790,7 +983,91 @@ def _parse_trigger(payload: Any) -> EventTrigger:
         signal=_require(payload, "signal", str),
         weight=_integer(payload, "weight", 0),
         confidence=_optional(payload, "confidence", str),
+        group=_optional(payload, "group", str) or None,
     )
+
+
+def _parse_checks(payload: Any) -> Optional[Checks]:
+    """Builds :class:`Checks`, or None when the event has none.
+
+    A group key this release has no field for goes to ``others``. An entry
+    without a string ``result`` is left out rather than failing the event.
+    """
+    if not isinstance(payload, Mapping):
+        return None
+    known: dict[str, Check] = {}
+    others: dict[str, Check] = {}
+    for key, value in payload.items():
+        check = _parse_check(value)
+        if not isinstance(key, str) or check is None:
+            continue
+        if key in _CHECK_GROUPS:
+            known[key] = check
+        else:
+            others[key] = check
+    return Checks(**known, others=others)
+
+
+def _parse_check(payload: Any) -> Optional[Check]:
+    """Builds one :class:`Check`, or None when it has no string ``result``."""
+    if not isinstance(payload, Mapping):
+        return None
+    result = _optional(payload, "result", str)
+    if not result:
+        return None
+    return Check(
+        result=result,
+        reason=_optional(payload, "reason", str) or None,
+        confidence=_optional(payload, "confidence", str) or None,
+        partial=_flag(payload, "partial"),
+    )
+
+
+def _parse_visitor(payload: Any) -> Optional[VisitorTimes]:
+    """Builds :class:`VisitorTimes`, or None without a readable first time."""
+    if not isinstance(payload, Mapping):
+        return None
+    first = _optional_instant(payload, "first_seen_at")
+    if first is None:
+        return None
+    return VisitorTimes(
+        first_seen_at=first,
+        last_seen_at=_optional_instant(payload, "last_seen_at"),
+    )
+
+
+def _parse_velocity(payload: Any) -> Optional[Velocity]:
+    """Builds :class:`Velocity`, or None when the event has none."""
+    if not isinstance(payload, Mapping):
+        return None
+    return Velocity(
+        events=_parse_window(payload.get("events")),
+        ip_events=_parse_window(payload.get("ip_events")),
+        distinct_networks=_parse_window(payload.get("distinct_networks")),
+        distinct_countries=_parse_window(payload.get("distinct_countries")),
+    )
+
+
+def _parse_window(payload: Any) -> Optional[VelocityWindow]:
+    """Builds one :class:`VelocityWindow`, or None when absent."""
+    if not isinstance(payload, Mapping):
+        return None
+    return VelocityWindow(
+        minutes_5=_integer(payload, "minutes_5", 0),
+        hours_1=_integer(payload, "hours_1", 0),
+        hours_24=_integer(payload, "hours_24", 0),
+    )
+
+
+def _optional_instant(payload: Mapping[str, Any], name: str) -> Optional[datetime]:
+    """Reads an optional RFC 3339 field, or None when absent or unreadable."""
+    value = payload.get(name)
+    if not isinstance(value, str):
+        return None
+    try:
+        return parse_instant(value)
+    except FingerlyError:
+        return None
 
 
 def _optional(payload: Mapping[str, Any], name: str, kind: type) -> Any:

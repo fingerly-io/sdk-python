@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.9.0
+
+- `Event.checks` says, for each signal group that applies on the event's
+  platform, whether it was found, checked and not found, or not checked. It
+  has one field per group, such as `event.checks.vpn`, each a `Check` with
+  `result`, `reason`, `confidence` and `partial`. Compare `result` with the
+  new `CheckResult` constants and `reason` with the new `CheckReason`
+  constants. `reason` stays open, so a reason a newer server adds still
+  parses. A group this release has no field for is kept in `Checks.others`,
+  and `Checks.get` reads any group by key. `checks` is `None` on an event
+  that was not scored.
+- `Event.visitor` is a `VisitorTimes` with `first_seen_at` and
+  `last_seen_at`, when the visitor was first and last seen as of the event.
+- `Event.velocity` is a `Velocity` with `events` (this visitor) and
+  `ip_events` (this address), each a `VelocityWindow` of counts over the last
+  5 minutes, hour and 24 hours.
+- `Velocity` also has `distinct_networks` and `distinct_countries`, each a
+  `VelocityWindow`: the distinct networks (an IPv4 /24 or an IPv6 /40) and
+  countries this visitor came from, this request's included. They are exact
+  to the minute; `distinct_networks` stops at 48 (48 or more) and can rarely
+  be one low, `distinct_countries` stops at 16 (16 or more). A dual-stack
+  visitor or one behind a relay that rotates exits counts each network.
+- Each trigger is now one raw signal, such as `vpn_public`, and its new
+  `group` field names the group it was scored under, such as `vpn`. Compare
+  `group`, not `signal`, with a group constant.
+- Every new field is optional, so this release still reads events from a
+  server that does not send them.
+
+## 0.8.0
+
+- `AIAgentId.ANCHOR_BROWSER` and `AIProvider.ANCHOR_BROWSER` (`anchor-browser`)
+  name Anchor Browser, a cloud browser that signs the requests of its sessions
+  that turn Web Bot Auth on. Like `AIAgentId.BROWSERBASE`, the identifier names
+  the platform, not the agent driving it.
+
 ## 0.7.0
 
 - AI agents have fixed identifiers. `AIAgent.id` names the agent, such as
