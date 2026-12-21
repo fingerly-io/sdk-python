@@ -78,7 +78,7 @@ class FingerlyAPIError(FingerlyError):
 class FingerlyDeviceCheckError(FingerlyAPIError):
     """Raised for any non-2xx answer from a DeviceCheck read or write.
 
-    Branch on ``code``:
+    Branch on ``code``, compared with :class:`DeviceCheckErrorCode`:
 
     - ``device_check_not_held`` (404): no token is held for that call. Decide
       without the bits.

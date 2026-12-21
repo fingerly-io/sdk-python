@@ -23,6 +23,7 @@
 - New named values: `Anonymity` (with `NONE` for an ordinary address) and
   `StateReason`. The instrumentation group and signal are
   `Signal.INSTRUMENTATION_DETECTED` and `Signal.INSTRUMENTATION`.
+- `DeviceCheckErrorCode` names the `code` of a `FingerlyDeviceCheckError`.
 
 ## 0.9.0
 

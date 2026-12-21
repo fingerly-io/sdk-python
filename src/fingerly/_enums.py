@@ -686,6 +686,21 @@ class RefusalReason(_StrEnum):
     RATE_LIMITED = "rate_limited"
 
 
+class DeviceCheckErrorCode(_StrEnum):
+    """The ``code`` of a :class:`FingerlyDeviceCheckError`.
+
+    What each one means is on that class.
+    """
+
+    DEVICE_CHECK_NOT_HELD = "device_check_not_held"
+    DEVICE_CHECK_SPENT = "device_check_spent"
+    DEVICE_CHECK_BUSY = "device_check_busy"
+    CREDENTIAL_UNAVAILABLE = "credential_unavailable"
+    BITS_REQUIRED = "bits_required"
+    APPLE_REJECTED = "apple_rejected"
+    DEVICE_CHECK_UNAVAILABLE = "device_check_unavailable"
+
+
 class RateLimitScope(_StrEnum):
     """Which limit refused a request: ``FingerlyAPIError.rate_limit_scope``,
     and the ``scope`` of an ``identification.refused`` webhook for

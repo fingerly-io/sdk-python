@@ -276,13 +276,16 @@ Apple treats a DeviceCheck token as single-use, so one identification supports o
 3. Write the bit with the same request ID. Until the write lands, your own record of the grant is what stops a second trial.
 
 ```python
-from fingerly import FingerlyDeviceCheckError
+from fingerly import DeviceCheckErrorCode, FingerlyDeviceCheckError
 
 try:
     bits = fingerly.device_check.query(request_id)
     used_on_device = bits.found and bits.bit0
 except FingerlyDeviceCheckError as error:
-    if error.code not in ("device_check_not_held", "device_check_spent"):
+    if error.code not in (
+        DeviceCheckErrorCode.DEVICE_CHECK_NOT_HELD,
+        DeviceCheckErrorCode.DEVICE_CHECK_SPENT,
+    ):
         raise
     used_on_device = False  # no answer, not a verdict
 
