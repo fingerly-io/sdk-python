@@ -2754,7 +2754,9 @@
               "origin_not_allowed",
               "app_not_configured",
               "organization_suspended",
-              "billing_blocked"
+              "billing_blocked",
+              "expired_key",
+              "revoked_key"
             ],
             "type": "string"
           },
