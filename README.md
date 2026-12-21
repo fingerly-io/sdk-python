@@ -236,13 +236,13 @@ Send the browser's `requestId` to your server and verify it there with a server-
 | Order | Reason | `VerifyReason` | Fails when |
 | --- | --- | --- | --- |
 | 1 | `not_found` | `NOT_FOUND` | The event does not exist for this key's environment. |
-| 2 | `too_old` | `TOO_OLD` | It occurred more than `max_age_seconds` ago (300 by default). A missing or unreadable `occurred_at` fails too. |
+| 2 | `too_old` | `TOO_OLD` | It occurred more than `max_age_seconds` ago (300 by default). |
 | 3 | `tag_mismatch` | `TAG_MISMATCH` | You passed `tag` and the event's tag is not exactly that. |
 | 4 | `unidentifiable` | `UNIDENTIFIABLE` | `event.visitor.identifiable` is `False`. |
 | 5 | `unscored` | `UNSCORED` | `event.risk` is `None`: the event was not scored. |
 | 6 | `already_consumed` | `ALREADY_CONSUMED` | The event was consumed before. |
 
-Consumption comes last, only when every other check passed, so one event backs one decision: a replayed `requestId` answers `already_consumed`. Pass `consume=False` to check without consuming. The result is a `VerifyResult` with `ok`, `reason` (a `VerifyReason`, `VerifyReason.OK` or `""` when `ok`, and equal to the strings above otherwise) and `event`, the `EventObject` (`None` only for `not_found`).
+Consumption comes last, only when every other check passed, so one event backs one decision: a replayed `requestId` answers `already_consumed`. Pass `consume=False` to check without consuming. The result is a `VerifyResult` with `ok`, `reason` (a `VerifyReason`, `VerifyReason.OK` or `""` when `ok`, and equal to the strings above otherwise) and `event`, the `EventObject` (`None` only for `not_found`). A read that is not the documented event, such as one missing a key or with an unreadable `occurred_at`, raises `FingerlyError` and nothing is consumed.
 
 `verify` never judges the score: that policy stays with you. Check `event.risk.level` or `event.risk.score` after `ok`.
 

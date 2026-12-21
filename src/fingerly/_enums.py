@@ -172,12 +172,11 @@ class CheckReason(_StrEnum):
 class EventState(_StrEnum):
     """How far a submission has got, as in ``EventObject.state``.
 
-    A read returns an ``ENRICHED`` or ``UNAVAILABLE`` event; ``PENDING`` is
-    what the API answers while it has not finished, which this SDK raises as
-    ``FingerlyEventPendingError``.
+    A read returns an ``ENRICHED`` or ``UNAVAILABLE`` event. An event the
+    server has not recorded yet has no state: the read answers
+    ``event_pending``, which this SDK raises as ``FingerlyEventPendingError``.
     """
 
-    PENDING = "pending"
     ENRICHED = "enriched"
     UNAVAILABLE = "unavailable"
 
@@ -471,8 +470,7 @@ class VerifyReason(_StrEnum):
     Members, in the order the checks run:
 
     - ``NOT_FOUND``: no event for the request id (``404 event_not_found``).
-    - ``TOO_OLD``: it occurred more than ``max_age_seconds`` ago, or its
-      ``occurred_at`` is missing or unreadable.
+    - ``TOO_OLD``: it occurred more than ``max_age_seconds`` ago.
     - ``TAG_MISMATCH``: its ``tag`` is not exactly the ``tag`` asked for.
     - ``UNIDENTIFIABLE``: its ``visitor.identifiable`` is false.
     - ``UNSCORED``: its ``risk`` is ``None``: the event was not scored.

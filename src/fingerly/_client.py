@@ -46,7 +46,6 @@ from ._models import (
     parse_device_check_write,
     parse_event_list,
     parse_event_read,
-    parse_verified_event,
 )
 from ._transport import (
     KeyAuth,
@@ -199,10 +198,9 @@ class Events:
 
         The checks run in this order and stop at the first failure: the event
         exists (``not_found``), it occurred at most ``max_age_seconds`` ago
-        (``too_old``; a missing or unreadable time fails too), it carries
-        ``tag`` exactly when one is given (``tag_mismatch``), its visitor is
-        identifiable (``unidentifiable``) and it was scored, so ``risk`` is not
-        None (``unscored``). Only then,
+        (``too_old``), it carries ``tag`` exactly when one is given
+        (``tag_mismatch``), its visitor is identifiable (``unidentifiable``)
+        and it was scored, so ``risk`` is not None (``unscored``). Only then,
         unless ``consume=False``, is it consumed (``already_consumed``). The
         score's value is never judged: that policy stays with the caller.
 
@@ -218,6 +216,9 @@ class Events:
             FingerlyEventPendingError: ``404 event_pending``; not a verdict.
             FingerlyAPIError: Any answer other than ``event_not_found`` and,
                 on consume, ``event_already_consumed``.
+            FingerlyError: If the read is not the documented event read, such
+                as an event missing a key or with an unreadable
+                ``occurred_at``. Nothing is consumed.
             FingerlyTimeoutError: If a request exceeds the client timeout.
         """
         verify_options(max_age_seconds, tag, consume)
@@ -228,8 +229,8 @@ class Events:
             if is_not_found(error):
                 return VerifyResult(ok=False, reason=VerifyReason.NOT_FOUND)
             raise
-        event, occurred = parse_verified_event(payload)
-        reason = failed_check(event, occurred, _now(), max_age_seconds, tag)
+        event = parse_event_read(payload).event
+        reason = failed_check(event, _now(), max_age_seconds, tag)
         if reason:
             return VerifyResult(ok=False, reason=reason, event=event)
         if consume:
@@ -335,8 +336,8 @@ class AsyncEvents:
             if is_not_found(error):
                 return VerifyResult(ok=False, reason=VerifyReason.NOT_FOUND)
             raise
-        event, occurred = parse_verified_event(payload)
-        reason = failed_check(event, occurred, _now(), max_age_seconds, tag)
+        event = parse_event_read(payload).event
+        reason = failed_check(event, _now(), max_age_seconds, tag)
         if reason:
             return VerifyResult(ok=False, reason=reason, event=event)
         if consume:

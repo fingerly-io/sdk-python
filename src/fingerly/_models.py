@@ -17,8 +17,8 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, fields, replace
-from datetime import datetime, timezone
+from dataclasses import dataclass, field, fields
+from datetime import datetime
 from typing import Any, Callable, Optional, TypeVar, Union
 
 from ._enums import CheckResult, Signal, VerifyReason, WebhookEventType
@@ -755,10 +755,7 @@ class VerifyResult:
             when ``ok``; otherwise the first check that failed: ``not_found``,
             ``too_old``, ``tag_mismatch``, ``unidentifiable``, ``unscored`` or
             ``already_consumed``. It compares equal to those strings.
-        event: The event read, or None only for ``not_found``. When its
-            ``occurred_at`` was unreadable (reason ``too_old``),
-            ``event.occurred_at`` is the earliest UTC ``datetime`` and
-            ``event.raw`` holds what the API sent.
+        event: The event read, or None only for ``not_found``.
     """
 
     ok: bool
@@ -1087,43 +1084,8 @@ def parse_consume(payload: Mapping[str, Any]) -> ConsumeResult:
     )
 
 
-_UNKNOWN_INSTANT = datetime.min.replace(tzinfo=timezone.utc)
-_PLACEHOLDER_INSTANT = "0001-01-01T00:00:00Z"
-
-
-@_decoding
-def parse_verified_event(
-    payload: Mapping[str, Any],
-) -> tuple[EventObject, Optional[datetime]]:
-    """Builds the event ``verify`` checks, tolerating what the checks judge.
-
-    A missing or unreadable ``occurred_at`` reads as the earliest instant, so
-    it becomes a failed age check instead of an exception. Every other key is
-    read as :func:`parse_event_read` reads it.
-
-    Returns:
-        The event, and its ``occurred_at`` or None when it was unusable.
-    """
-    event = _object(payload, "event")
-    occurred: Optional[datetime]
-    try:
-        occurred = parse_instant(event.get("occurred_at"))  # type: ignore[arg-type]
-    except FingerlyError:
-        occurred = None
-    patched = dict(payload)
-    patched["event"] = {**event, "occurred_at": _PLACEHOLDER_INSTANT}
-    read = parse_event_read(patched)
-    verified = replace(
-        read.event,
-        occurred_at=occurred if occurred is not None else _UNKNOWN_INSTANT,
-        raw=event,
-    )
-    return verified, occurred
-
-
 def failed_check(
     event: EventObject,
-    occurred: Optional[datetime],
     now: datetime,
     max_age_seconds: int,
     tag: Optional[str],
@@ -1133,7 +1095,7 @@ def failed_check(
     The order is fixed: age, tag, identifiability, scoring. The score's value,
     level and signals are never looked at.
     """
-    if occurred is None or (now - occurred).total_seconds() > max_age_seconds:
+    if (now - event.occurred_at).total_seconds() > max_age_seconds:
         return VerifyReason.TOO_OLD
     if tag is not None and (event.tag or "") != tag:
         return VerifyReason.TAG_MISMATCH

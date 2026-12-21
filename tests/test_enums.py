@@ -208,7 +208,7 @@ PINNED: dict[type[Enum], set[str]] = {
     CheckResult: {"found", "not_found", "not_checked"},
     CheckReason: {"no_history", "learning", "not_in_report", "not_supported"},
     # server/models/event.go (EventState).
-    EventState: {"pending", "enriched", "unavailable"},
+    EventState: {"enriched", "unavailable"},
     # server/models/enums.go (Environment).
     Environment: {"production", "staging", "development"},
     # server/domain/agent/agent.go (Kind) and server/schemas/agents.go
@@ -425,7 +425,9 @@ class TestServerSources:
         }
 
     def test_event_states(self) -> None:
-        assert _go_constants("models/event.go", "EventState") == {
+        # A pending record is never read as an event: the read answers
+        # event_pending instead, so pending is no EventState.
+        assert _go_constants("models/event.go", "EventState") - {"pending"} == {
             member.value for member in EventState
         }
 

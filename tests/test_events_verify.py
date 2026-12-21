@@ -239,21 +239,20 @@ class TestVerify:
             assert result.event is not None
             assert posts(recorder) == 0
 
-    @pytest.mark.parametrize("occurred_at", ["yesterday", "2026-13-45T00:00:00Z", 5])
-    def test_an_unreadable_time_is_too_old(self, occurred_at: Any) -> None:
+    @pytest.mark.parametrize(
+        "occurred_at", ["yesterday", "2026-13-45T00:00:00Z", 5, None]
+    )
+    def test_an_unreadable_time_is_unreadable(self, occurred_at: Any) -> None:
         get = json_response(fresh_event(occurred_at=occurred_at))
-        for result, recorder in verify_both(get):
-            assert (result.ok, result.reason) == (False, "too_old")
-            assert result.event is not None
-            assert result.event.raw["occurred_at"] == occurred_at
-            assert result.event.occurred_at == datetime.min.replace(tzinfo=timezone.utc)
+        for error, recorder in verify_both(get, consumed()):
+            assert isinstance(error, FingerlyError)
             assert posts(recorder) == 0
 
-    def test_a_missing_time_is_too_old(self) -> None:
+    def test_a_missing_time_is_unreadable(self) -> None:
         body = fresh_event()
         del body["event"]["occurred_at"]
-        for result, recorder in verify_both(json_response(body)):
-            assert (result.ok, result.reason) == (False, "too_old")
+        for error, recorder in verify_both(json_response(body), consumed()):
+            assert isinstance(error, FingerlyError)
             assert posts(recorder) == 0
 
     def test_a_future_time_passes_the_age_check(self) -> None:

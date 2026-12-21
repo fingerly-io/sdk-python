@@ -65,28 +65,10 @@ SCHEMAS: dict[str, Any] = SPEC["components"]["schemas"]
 SECRET_KEY = "fly_sk_development_contract"
 
 
-def _null_groups_allowed(spec: dict[str, Any]) -> dict[str, Any]:
-    """The document with each signal group entry allowed to be ``null``.
-
-    The server sends ``null`` for a group the event did not record, and this
-    SDK reads it as None, but the published document writes each group as a
-    plain reference to the entry schema, so a validator would refuse it.
-    """
-    spec = copy.deepcopy(spec)
-    signals = spec["components"]["schemas"]["EventSignals"]
-    signals["properties"] = {
-        name: {"anyOf": [entry, {"type": "null"}]}
-        for name, entry in signals["properties"].items()
-    }
-    return spec
-
-
 # The OpenAPI document declares no $schema, so name the dialect explicitly.
 _REGISTRY = Registry().with_resource(
     "fingerly",
-    Resource.from_contents(
-        _null_groups_allowed(SPEC), default_specification=DRAFT202012
-    ),
+    Resource.from_contents(SPEC, default_specification=DRAFT202012),
 )
 
 
