@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.0
+
+- The API is stable from this release, and the SDK follows semantic
+  versioning.
+- `events.get` returns an `EventRead`: the event object in `event`, with
+  `has_document`, `consumed_at` and `document` beside it. `events.list`
+  returns an `EventList` of event objects.
+- The event object, `EventObject`, groups what is known about an
+  identification: `visitor`, `risk`, `signals`, `device`, `sdk`, `network`,
+  `velocity` and `page`, one typed class each. Every key is always present;
+  `None` means it has no value. `risk` and `signals` are `None` on an event
+  that was not scored. `EventSignals` has one field per signal group, each an
+  `EventSignalGroup` with `result`, `confidence`, `partial`, `reason` and the
+  `fired` signals with their weights; a group a newer server adds is kept in
+  `others`.
+- `parse_webhook` reads a delivery into a `WebhookEvent`, whose `data` is an
+  `EventObject` for `identification.completed` and `visitor.suspect` and a
+  `Refusal` for `identification.refused`.
+- `events.verify` fails as `unidentifiable` when `visitor.identifiable` is
+  false and as `unscored` when `risk` is `None`.
+- New named values: `Anonymity` (with `NONE` for an ordinary address) and
+  `StateReason`. The instrumentation group and signal are
+  `Signal.INSTRUMENTATION_DETECTED` and `Signal.INSTRUMENTATION`.
+
 ## 0.9.0
 
 - `Event.checks` says, for each signal group that applies on the event's

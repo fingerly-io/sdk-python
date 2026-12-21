@@ -32,18 +32,19 @@ Two clients share one API: `Fingerly` for synchronous code such as Django and Fl
 **2. Install.**
 
 ```sh
-pip install "fingerly>=0.9.0"
+pip install "fingerly>=1.0.0"
 ```
 
 **3. Read an event.**
 
 ```python
 import os
-from fingerly import Fingerly
+from fingerly import Fingerly, SuspectLevel
 
 fingerly = Fingerly(secret_key=os.environ["FINGERLY_SECRET_KEY"])
-page = fingerly.events.list(level="high", limit=50)
-event = fingerly.events.get(page.rows[0].request_id)
+page = fingerly.events.list(level=SuspectLevel.HIGH, limit=50)
+read = fingerly.events.get(page.rows[0].request_id)
+event = read.event
 ```
 
 The same with `AsyncFingerly`:
@@ -51,14 +52,14 @@ The same with `AsyncFingerly`:
 ```python
 import asyncio
 import os
-from fingerly import AsyncFingerly
+from fingerly import AsyncFingerly, SuspectLevel
 
 
 async def main() -> None:
     async with AsyncFingerly(secret_key=os.environ["FINGERLY_SECRET_KEY"]) as fingerly:
-        page = await fingerly.events.list(level="high", limit=50)
-        for row in page.rows:
-            print(row.request_id, row.suspect_score)
+        page = await fingerly.events.list(level=SuspectLevel.HIGH, limit=50)
+        for event in page.rows:
+            print(event.request_id, event.risk.score if event.risk else None)
 
 
 asyncio.run(main())
@@ -71,7 +72,7 @@ import os
 
 from flask import Flask, abort, request
 
-from fingerly import WebhookEventType, verify_webhook
+from fingerly import EventObject, WebhookEventType, parse_webhook, verify_webhook
 
 app = Flask(__name__)
 
@@ -85,9 +86,11 @@ def fingerly_webhook():
         signature=request.headers.get("x-fingerly-signature"),
     ):
         abort(400)
-    delivery = request.get_json()
-    if delivery["type"] == WebhookEventType.VISITOR_SUSPECT:
-        print(delivery["data"])
+    delivery = parse_webhook(request.get_data())
+    if delivery.type == WebhookEventType.VISITOR_SUSPECT and isinstance(
+        delivery.data, EventObject
+    ):
+        print(delivery.data.request_id, delivery.data.visitor.id)
     return "", 204
 ```
 
@@ -147,50 +150,63 @@ Send the `requestId` the browser SDK returned to your server and read it there w
 | `event_pending` | `FingerlyEventPendingError`, a `FingerlyAPIError` | The request id was accepted but its event is not recorded yet. It is not a verdict. Try again after `retry_after` seconds, or verify asynchronously, for example from a webhook. The SDK never retries on its own. |
 | `event_not_found` | a plain `FingerlyAPIError` | The request id was never issued for this key's environment, or the event is past the 30-day retention. |
 
-The archived `document` arrives moments after the event itself, so check `has_document` rather than assuming it is there, and call `event.parse_document()` when you want a typed `EventDocument`.
+The answer is an `EventRead`: the event object in `read.event`, with `has_document`, `consumed_at` and `document` beside it. The archived `document` arrives moments after the event itself, so check `has_document` rather than assuming it is there, and call `read.parse_document()` when you want a typed `EventDocument`. `events.list` returns an `EventList` whose `rows` are event objects, with `page` and `page_size`.
 
-### Event fields
+### The event object
 
-- `ip_network` is the network the request came from (an IPv4 /24 or an IPv6 /40, such as `203.0.113.0/24`); the API never returns the address.
-- When a submission is unidentifiable (`event.identifiable is False`, such as insufficient entropy, a genuine embedded WebView, or an unmatched high-risk Web payload), `event.visitor_id` is `""`. There are no `deferred_token`, `deferred_signals` or `supplements` fields in `v: 3`.
-- `document`, when available, is an allow-listed view of the archived request with no raw signals, user agent or address. `event.parse_document()` decodes it into a typed `EventDocument` (including `attestation: Optional[Attestation]`). A native `Attestation` also carries `attest_skipped` (the app's reason for sending no proof) and `downgrade` (the report named an install an attested device owns).
-- `suspect_level`, `state`, `environment`, each trigger's `signal`, `group` and `confidence`, and an `Attestation`'s `state`, `status` and `attest_skipped` hold the string the API sent. Compare them with the matching enum: `SuspectLevel`, `EventState`, `Environment`, `Signal`, `Confidence`, `AttestationState`, `AttestationStatus` and `AttestSkippedReason`. Every member is a `str` equal to its value, so `event.suspect_level == SuspectLevel.HIGH` and `Signal.FINGERPRINT_SUPPRESSED in groups` work on plain strings, and a value a newer server adds still parses. Compare rather than convert: `SuspectLevel(value)` raises `ValueError` for a value this release does not know.
-- `platform`, `sdk_platform`, `anonymity_network`, `os` and `device_kind` compare with `Platform`, `SdkPlatform`, `AnonymityNetwork`, `OperatingSystem` and `DeviceKind`, and the archived risk report's `source` with `RiskSource`. `agent` names apps, crawlers, AI agents and tools as well as browsers: compare it with `Browser` and let any other name through.
-- In a webhook payload, `environment` compares with `WebhookEnvironment`, the `reason` and `scope` of `identification.refused` with `RefusalReason` and `RateLimitScope`, and the statuses of `billing.status_changed` with `BillingStatus`.
-- `Signal` names every signal group and detector, including the `v: 3` anti-spoofing and integrity signals `ATTESTATION_FAILED`, `ATTESTATION_DOWNGRADE`, `DEVICE_INCONSISTENT`, `REPORT_INCOMPLETE`, `PROBE_ERRORS`, `FETCH_METADATA_MISSING`, `WEB_TICKET_MISSING`, `WEB_TICKET_INVALID`, `TAMPERING`, `CUSTOM_ROOT_CA` and `SECONDARY_USER_PROFILE`. `SIGNAL_NAMES` holds the same values as plain strings. One type names both, since some names are both a signal and a group (such as `DEVICE_FARM`).
-- Each trigger is one signal that fired: `signal` is the raw signal (such as `Signal.VPN_PUBLIC`) and `group` is the group it was scored under (such as `Signal.VPN`), so compare `group` with a group constant. `group` is `None` from a server that does not send it.
+`EventObject` is the same shape on the event read, the event list and the identification webhooks. Every key is always sent; `None` means the key has no value, for the reason given below. A missing key or a value of the wrong type raises `FingerlyError`, so the SDK never hands you a made-up value.
+
+| Field | Type | `None` when |
+| --- | --- | --- |
+| `request_id`, `project_id` | `str` | never |
+| `occurred_at` | timezone-aware `datetime` in UTC | never |
+| `environment` | `str`, an `Environment` value | never |
+| `origin`, `tag` | `str` | not sent with the request |
+| `state` | `str`, `EventState.ENRICHED` or `EventState.UNAVAILABLE` | never |
+| `state_reason` | `str`, a `StateReason` value | `state` is `enriched` |
+| `page` | `EventPage` with `host` and `path` | the report named no page |
+| `visitor` | `EventVisitor` | never |
+| `risk` | `EventRisk` with `score`, `level` and `threshold` | the event was not scored |
+| `signals` | `EventSignals`, one field per signal group | the event was not scored |
+| `device` | `EventDevice` with `platform`, `kind`, `os` and `agent` | never |
+| `sdk` | `EventSDK` with `platform`, `version` and `key_id` | never |
+| `network` | `EventNetwork` with `ip_network`, `asn`, `location` and `anonymity` | the request had no usable address |
+| `velocity` | `EventVelocity` with `minutes_5`, `hours_1` and `hours_24` | nothing was counted |
+
+- `visitor.id` is who the visitor is, stable across visits, and `None` when `visitor.identifiable` is `False`. `visitor.kind` compares with `VisitorKind`. `visitor.is_new` is `True` on a first visit; `visitor.confidence` is 0 to 100, and 0 when the visitor is not identifiable. `visitor.first_seen_at` and `visitor.last_seen_at` are timezone-aware; `last_seen_at` is `None` on a first visit.
+- `risk.score` is the weighted sum of the signals that counted, 0 to 65,535, and `risk.level` compares with `SuspectLevel`. `risk.threshold` is the project threshold the level was set against, `None` on an event recorded before it was kept. An unscored event has `risk` and `signals` as `None`, which must not be read as a score of zero.
+- `signals` has one field per group, such as `signals.vpn` and `signals.tor`, each an `EventSignalGroup`, or `None` when the event did not record the group (such as an event recorded before the group existed). `result` compares with `CheckResult`: `FOUND` (at least one signal of the group counted; `fired` lists them with their weights and `confidence` is the strongest), `NOT_FOUND` (checked and not found, which does not mean proven absent; `partial` is `True` when some of the group's signals could not be checked) or `NOT_CHECKED` (`reason` says why: `CheckReason.NO_HISTORY`, `LEARNING`, `NOT_IN_REPORT` or `NOT_SUPPORTED`). The server may add reasons, so treat any other `reason` as not checked. A group this release has no field for is kept in `signals.others`; `signals.get(group)` reads any group by key, `signals.items()` lists every group the event recorded and `signals.found()` the ones found.
+- Each `EventFiredSignal` in `fired` has `signal` (compare with `Signal`, such as `Signal.VPN_PUBLIC`), `weight` and `confidence` (`Confidence`, or `None`). The group keys are `Signal` values too, such as `Signal.VPN`: one type names both, since some names are both a signal and a group (such as `DEVICE_FARM`). `SIGNAL_NAMES` holds the same values as plain strings.
+- `network.ip_network` is the network the request came from (an IPv4 /24 or an IPv6 /40, such as `203.0.113.0/24`); the API never returns the address. `network.anonymity` compares with `Anonymity`: `TOR`, `RELAY`, `VPN`, `PROXY`, `HOSTING`, or `NONE` for an ordinary address, and is `None` when the address could not be classified. It says what the address is; `signals` says what counted for your project, so the two can differ.
+- `velocity.minutes_5`, `hours_1` and `hours_24` each hold four counts, this event included: `events` (this visitor), `ip_events` (this address, by anyone), `distinct_networks` and `distinct_countries` (where this visitor came from). A count is `None` when it was not counted, such as `events` for a visitor who is not identifiable.
+- `device.platform`, `device.kind`, `device.os` and `sdk.platform` compare with `Platform`, `DeviceKind`, `OperatingSystem` and `SdkPlatform`. `device.agent.name` names apps as well as browsers: compare it with `Browser` and let any other name through.
+- `state`, `level`, `result`, `reason`, `kind` and every other closed set hold the string the API sent. Every enum member is a `str` equal to its value, so `event.risk.level == SuspectLevel.HIGH` works on plain strings, and a value a newer server adds still parses. Compare rather than convert: `SuspectLevel(value)` raises `ValueError` for a value this release does not know.
+- A key the API adds later is kept in `event.raw` and readable as an attribute, so a new server field needs no SDK upgrade.
 
 ```python
-from fingerly import Signal, SuspectLevel
+from fingerly import CheckResult, Signal, SuspectLevel
 
-groups = [trigger.group for trigger in event.triggers]
-if event.suspect_level == SuspectLevel.HIGH or Signal.FINGERPRINT_SUPPRESSED in groups:
+event = fingerly.events.get(request_id).event
+if event.risk is not None and event.risk.level == SuspectLevel.HIGH:
     send_to_review(event)
-```
-- `checks` says what each signal group found on a scored event, and is `None` on an event that was not scored. It has one field per group, such as `checks.vpn` and `checks.tor`, each a `Check` or `None` when the group does not apply on the event's platform. `Check.result` compares with `CheckResult`: `FOUND` (the triggers include a signal of the group; `confidence` is the strongest), `NOT_FOUND` (checked and not found, which does not mean proven absent; `partial` is `True` when some of the group's signals could not be checked) or `NOT_CHECKED` (`reason` says why: `CheckReason.NO_HISTORY`, `LEARNING`, `NOT_IN_REPORT` or `NOT_SUPPORTED`). The server may add reasons, so treat any other `reason` as not checked. A group this release has no field for is kept in `checks.others`; `checks.get(group)` reads any group by key and `checks.items()` lists every answer.
 
-```python
-from fingerly import CheckResult
-
-vpn = event.checks.vpn if event.checks else None
+vpn = event.signals.get(Signal.VPN) if event.signals else None
 if vpn is not None and vpn.result == CheckResult.FOUND:
     ask_for_second_factor(event)
 elif vpn is None or vpn.result == CheckResult.NOT_CHECKED:
     decide_without_vpn_answer(event)
 ```
-- `visitor` holds `first_seen_at`, when this visitor ID was created in the project, and `last_seen_at`, the visitor's previous identification (exact within the last 25 hours, otherwise to within a day; `None` for a new visitor), both timezone-aware. `visitor` is `None` when unknown.
-- `velocity` counts identifications over the last 5 minutes, hour and 24 hours, this event included: `velocity.events` for this visitor and `velocity.ip_events` for this request's address, each a `VelocityWindow` with `minutes_5`, `hours_1` and `hours_24`, or `None` when unknown. `velocity.distinct_networks` (an IPv4 /24 or an IPv6 /40) and `velocity.distinct_countries` count the distinct networks and countries this visitor came from over the same windows, this request's included, also `VelocityWindow` or `None`. `distinct_networks` counts at most 48, meaning 48 or more, and can rarely be one low; `distinct_countries` counts at most 16, meaning 16 or more. Both are exact to the minute, while the `hours_1` and `hours_24` of `events` and `ip_events` are bucketed: at least their window and at most five minutes or an hour more. A dual-stack visitor that alternates between IPv4 and IPv6, or one behind a relay that rotates exits, counts each network.
-- `suspect_score` is `None` when the request was not scored, and must not be treated as zero.
-- `project_id` is the UUID string of the Fingerly project the event belongs to, on both `events.get` and the rows of `events.list`; it is `None` when an older server does not send it.
-- `visitor_kind` says what sort of client made the request; compare it with `VisitorKind`. When it is `VisitorKind.AI_BOT`, `event.ai` is an `AIAgent`: `id` (`AIAgentId`, such as `AIAgentId.CHATGPT_AGENT` for `chatgpt-agent`) and `provider` (`AIProvider`, such as `AIProvider.OPENAI` for `openai`), the identifiers code compares, present exactly when `declared` is true and otherwise `None`; `name` and `provider_name`, display text such as `ChatGPT agent` and `OpenAI`, never compared; `purpose` (`AIPurpose`), `runtime` (`AIRuntime`), `declared`, and `verification` with `method` (`AIVerificationMethod`) and `result` (`AIVerificationResult`). On every other event `ai` is `None`. `id` names a claim, not a verified identity, so a decision to let an agent in also checks that `verification.result` is `AIVerificationResult.PASS`. `verification.result` is `AIVerificationResult.PASS` (confirmed to come from the operator it names), `AIVerificationResult.FAIL` (the name is borrowed: the request did not come from that operator) or `AIVerificationResult.NOT_ATTEMPTED` with method `AIVerificationMethod.NONE` (it could not be confirmed; the name is only the client's claim). `verification.method` names which check confirmed it, such as `AIVerificationMethod.SIGNATURE` or `AIVerificationMethod.IP_LIST`. Only clients that run the browser SDK produce events, so a crawler that does not run JavaScript never appears. `events.list` narrows by `kind`, `ai_agent` (an `AIAgentId`), `ai_provider` (an `AIProvider`: an identifier such as `openai`, not a label) and `ai_purpose`, next to `visitor` and `level`; an `ai_agent` or `ai_provider` value the API does not know is answered with a 422 `invalid_window`. A look at AI traffic in general decides by `purpose`:
+
+- `document`, when available, is an allow-listed view of the archived request with no raw signals, user agent or address. `read.parse_document()` decodes it into a typed `EventDocument` (including `attestation: Optional[Attestation]`). A native `Attestation` also carries `attest_skipped` (the app's reason for sending no proof) and `downgrade` (the report named an install an attested device owns). An `Attestation`'s `state`, `status` and `attest_skipped` compare with `AttestationState`, `AttestationStatus` and `AttestSkippedReason`, and the archived risk report's `source` with `RiskSource`.
+- When `visitor.kind` is `VisitorKind.AI_BOT`, `visitor.ai` is an `EventAI`: `id` (`AIAgentId`, such as `AIAgentId.CHATGPT_AGENT` for `chatgpt-agent`) and `provider` (`AIProvider`, such as `AIProvider.OPENAI` for `openai`), the identifiers code compares, present exactly when `declared` is true and otherwise `None`; `name` and `provider_name`, display text such as `ChatGPT agent` and `OpenAI`, never compared; `purpose` (`AIPurpose`), `runtime` (`AIRuntime`), `declared`, and `verification` with `method` (`AIVerificationMethod`) and `result` (`AIVerificationResult`). On every other event `ai` is `None`. `id` names a claim, not a verified identity, so a decision to let an agent in also checks that `verification.result` is `AIVerificationResult.PASS`. `verification.result` is `AIVerificationResult.PASS` (confirmed to come from the operator it names), `AIVerificationResult.FAIL` (the name is borrowed: the request did not come from that operator) or `AIVerificationResult.NOT_ATTEMPTED` with method `AIVerificationMethod.NONE` (it could not be confirmed; the name is only the client's claim). Only clients that run the browser SDK produce events, so a crawler that does not run JavaScript never appears. `events.list` narrows by `kind`, `ai_agent` (an `AIAgentId`), `ai_provider` (an `AIProvider`: an identifier such as `openai`, not a label) and `ai_purpose`, next to `visitor` and `level`; an `ai_agent` or `ai_provider` value the API does not know is answered with a 422 `invalid_window`. A look at AI traffic in general decides by `purpose`:
 
 ```python
 from fingerly import AIPurpose, VisitorKind
 
 page = fingerly.events.list(kind=VisitorKind.AI_BOT, ai_purpose=AIPurpose.USER_FETCH)
 for event in page.rows:
-    if event.ai is not None:
-        print(event.ai.provider_name, event.ai.name)
+    if event.visitor.ai is not None:
+        print(event.visitor.ai.provider_name, event.visitor.ai.name)
 ```
 
 A decision about one agent compares `id` with its constant and checks the verification:
@@ -198,17 +214,16 @@ A decision about one agent compares `id` with its constant and checks the verifi
 ```python
 from fingerly import AIAgentId, AIVerificationResult
 
+ai = event.visitor.ai
 if (
-    event.ai is not None
-    and event.ai.id == AIAgentId.CHATGPT_AGENT
-    and event.ai.verification.result == AIVerificationResult.PASS
+    ai is not None
+    and ai.id == AIAgentId.CHATGPT_AGENT
+    and ai.verification.result == AIVerificationResult.PASS
 ):
-    # OpenAI's agent, verified
     allow_agent(event)
 ```
 - `AIAgentId` holds every agent identifier, in catalogue order: `GPTBOT`, `OAI_SEARCHBOT`, `CHATGPT_USER`, `CHATGPT_AGENT`, `CLAUDE_AGENT`, `CLAUDE_USER`, `CLAUDE_SEARCHBOT`, `CLAUDEBOT`, `CLAUDE_WEB`, `ANTHROPIC_AI`, `GOOGLE_AGENT`, `GOOGLE_NOTEBOOKLM`, `GEMINI_DEEP_RESEARCH`, `GOOGLE_CLOUDVERTEXBOT`, `PERPLEXITY_USER`, `PERPLEXITYBOT`, `META_EXTERNALFETCHER`, `META_EXTERNALAGENT`, `META_WEBINDEXER`, `AMZN_USER`, `AMZN_SEARCHBOT`, `AMAZONBOT`, `MISTRALAI_USER`, `DUCKASSISTBOT`, `BYTESPIDER`, `CCBOT`, `YOUBOT`, `DIFFBOT`, `COHERE_AI`, `TIMPIBOT`, `OMGILI`, `IMAGESIFTBOT`, `AI2BOT`, `BROWSERBASE` and `ANCHOR_BROWSER`. Each member's value is its name in lower case with `-` for `_`, such as `AIAgentId.OAI_SEARCHBOT` for `oai-searchbot`.
 - `AIProvider` holds every provider identifier: `OPENAI`, `ANTHROPIC`, `GOOGLE`, `PERPLEXITY`, `META`, `AMAZON`, `MISTRAL_AI`, `DUCKDUCKGO`, `BYTEDANCE`, `COMMON_CRAWL`, `YOU_COM`, `DIFFBOT`, `COHERE`, `TIMPI`, `WEBZ_IO`, `IMAGESIFT`, `ALLEN_INSTITUTE_FOR_AI`, `BROWSERBASE` and `ANCHOR_BROWSER`, valued the same way (`AIProvider.MISTRAL_AI` is `mistral-ai`). Both sets stay open like the other enums: an identifier a newer server adds still parses.
-- `Event` declares every documented field as an attribute and falls back to the decoded body for fields added later, so a new server field needs no SDK upgrade.
 
 ### Errors
 
@@ -223,13 +238,13 @@ Send the browser's `requestId` to your server and verify it there with a server-
 | 1 | `not_found` | `NOT_FOUND` | The event does not exist for this key's environment. |
 | 2 | `too_old` | `TOO_OLD` | It occurred more than `max_age_seconds` ago (300 by default). A missing or unreadable `occurred_at` fails too. |
 | 3 | `tag_mismatch` | `TAG_MISMATCH` | You passed `tag` and the event's tag is not exactly that. |
-| 4 | `unidentifiable` | `UNIDENTIFIABLE` | The event has no visitor id. |
-| 5 | `unscored` | `UNSCORED` | The event has no `suspect_score`. |
+| 4 | `unidentifiable` | `UNIDENTIFIABLE` | `event.visitor.identifiable` is `False`. |
+| 5 | `unscored` | `UNSCORED` | `event.risk` is `None`: the event was not scored. |
 | 6 | `already_consumed` | `ALREADY_CONSUMED` | The event was consumed before. |
 
-Consumption comes last, only when every other check passed, so one event backs one decision: a replayed `requestId` answers `already_consumed`. Pass `consume=False` to check without consuming. The result is a `VerifyResult` with `ok`, `reason` (a `VerifyReason`, `VerifyReason.OK` or `""` when `ok`, and equal to the strings above otherwise) and `event` (`None` only for `not_found`).
+Consumption comes last, only when every other check passed, so one event backs one decision: a replayed `requestId` answers `already_consumed`. Pass `consume=False` to check without consuming. The result is a `VerifyResult` with `ok`, `reason` (a `VerifyReason`, `VerifyReason.OK` or `""` when `ok`, and equal to the strings above otherwise) and `event`, the `EventObject` (`None` only for `not_found`).
 
-`verify` never judges the score: that policy stays with you. Check `suspect_level` or `suspect_score` after `ok`.
+`verify` never judges the score: that policy stays with you. Check `event.risk.level` or `event.risk.score` after `ok`.
 
 ```python
 from fingerly import SuspectLevel, VerifyReason
@@ -240,7 +255,7 @@ if result.reason == VerifyReason.ALREADY_CONSUMED:
     refuse_replay()
 elif not result.ok or event is None:
     refuse(result.reason)
-elif event.suspect_level == SuspectLevel.HIGH:
+elif event.risk is not None and event.risk.level == SuspectLevel.HIGH:
     send_to_review(event)
 else:
     allow()
@@ -293,7 +308,9 @@ A `503` or a transport failure leaves the token held, and the SDK retries the id
 
 The example under [Getting started](#getting-started) verifies a delivery in Flask.
 
-`identification.completed` and `visitor.suspect` deliveries carry the event's project as `data["project_id"]`; `identification.refused` carries it only when the refused request named a known key. The SDK passes the payload through unmodelled, so read it from the parsed JSON. Compare its `type` with `WebhookEventType` (`IDENTIFICATION_COMPLETED`, `IDENTIFICATION_REFUSED`, `VISITOR_SUSPECT`, `BILLING_STATUS_CHANGED`, `USAGE_DAILY_SETTLED`, and `WEBHOOK_TEST` from **Send test event**), and ignore types you do not handle.
+After `verify_webhook` accepts a body, `parse_webhook(body)` reads it into a `WebhookEvent` with `id`, `type`, `version`, `organization_id`, `environment`, `created_at` and `data`. `data` is an `EventObject` for `identification.completed` and `visitor.suspect`, the same shape `events.get` answers, and a `Refusal` for `identification.refused`, with `request_id`, `sdk_key_id`, `project_id` (`None` when the refused request named no known key), `reason`, `status`, `retry_after_seconds`, `scope` and `suppressed`. Any other type keeps `data` as the decoded object. An unreadable body raises `FingerlyError`.
+
+Compare `type` with `WebhookEventType` (`IDENTIFICATION_COMPLETED`, `IDENTIFICATION_REFUSED`, `VISITOR_SUSPECT`, `BILLING_STATUS_CHANGED`, `USAGE_DAILY_SETTLED`, and `WEBHOOK_TEST` from **Send test event**), and ignore types you do not handle. An event whose `risk.level` is `high` is sent as both `identification.completed` and `visitor.suspect` with the same `data`, so subscribe to only one of the two. `environment` compares with `WebhookEnvironment`, a refusal's `reason` and `scope` with `RefusalReason` and `RateLimitScope`, and the statuses of `billing.status_changed` with `BillingStatus`.
 
 Verify the exact raw bytes before JSON parsing. Signatures cover the timestamp and body. The default replay tolerance is 300 seconds; persist processed webhook IDs to deduplicate deliveries. During signing-secret rotation, any matching signature in the comma-separated header is accepted; only the first 32 are read. The function never raises for malformed input: bad input is a failed verification, not an exception.
 
@@ -360,7 +377,7 @@ Responses are marked `no-store`. A redirect is never followed, whatever transpor
 
 Incoming headers follow the sanitize-and-restore sequence: all incoming `x-fingerly-*`, `cookie` and `authorization` headers are stripped, restoring `x-fingerly-sdk-platform` only when it matches an exact lowercase native or bridge platform (`ios`, `android`, `react-native`, `react-native-ios`, `react-native-android`, `flutter`, `flutter-ios`, `flutter-android`, `lynx-ios`, `lynx-android`, `capacitor`, `kotlin-multiplatform`). Requests carrying neither `Origin` nor a validated `x-fingerly-sdk-platform` are rejected locally with `400` (`missing_origin`), and `x-fingerly-origin` is never synthesized from `Host`, `Referer` or the request URL. Exactly one channel goes upstream: a request with an `Origin` is forwarded as a browser call with `x-fingerly-origin` and without the platform header, as the API treats the same request sent to it directly.
 
-Alongside verified proxy metadata (`x-fingerly-host` included), only `content-type`, `x-api-key`, `user-agent`, `idempotency-key`, `sec-fetch-*`, `sec-ch-ua-*`, `signature`, `signature-input` and `signature-agent` (each dropped when over 4096 bytes) are forwarded. Customer cookies and authorization headers are never passed on. The proxy reports itself upstream as `python/0.9.0` in `x-fingerly-proxy-version`, which the dashboard shows per proxy, and sends `fingerly-python/0.9.0` as its user agent.
+Alongside verified proxy metadata (`x-fingerly-host` included), only `content-type`, `x-api-key`, `user-agent`, `idempotency-key`, `sec-fetch-*`, `sec-ch-ua-*`, `signature`, `signature-input` and `signature-agent` (each dropped when over 4096 bytes) are forwarded. Customer cookies and authorization headers are never passed on. The proxy reports itself upstream as `python/1.0.0` in `x-fingerly-proxy-version`, which the dashboard shows per proxy, and sends `fingerly-python/1.0.0` as its user agent.
 
 Back to the browser it relays only `content-type`, `x-request-id`, `ratelimit-limit`, `ratelimit-remaining` and `retry-after`, plus its own `cache-control: no-store` and a `content-length` for the decoded body. A content blocker can match a response header by name, so an allowlist is what keeps anything naming Fingerly off the page.
 
@@ -550,7 +567,7 @@ app.add_route("/k7x2qm4a", proxy.asgi)
 @app.get("/verify/{request_id}")
 async def verify(request_id: str, request: Request):
     try:
-        event = await request.app.state.fingerly.events.get(request_id)
+        event = (await request.app.state.fingerly.events.get(request_id)).event
     except FingerlyEventPendingError as error:
         # Not decided yet, not fraud: ask the caller to come back.
         retry_after = str(round(error.retry_after or 2))
@@ -561,9 +578,9 @@ async def verify(request_id: str, request: Request):
         # A timeout or an unreachable API: answer it, never a 500.
         raise HTTPException(503, headers={"Retry-After": "2"}) from None
     return {
-        "identifiable": event.identifiable,
-        "visitor_id": event.visitor_id,
-        "suspect_score": event.suspect_score,
+        "identifiable": event.visitor.identifiable,
+        "visitor_id": event.visitor.id,
+        "score": event.risk.score if event.risk else None,
     }
 ```
 
@@ -647,7 +664,7 @@ from mysite.identification import fingerly
 
 def verify(request, request_id):
     try:
-        event = fingerly.events.get(request_id)
+        event = fingerly.events.get(request_id).event
     except FingerlyEventPendingError as error:
         # Not decided yet, not fraud: ask the caller to come back.
         retry_after = str(round(error.retry_after or 2))
@@ -664,9 +681,9 @@ def verify(request, request_id):
         )
     return JsonResponse(
         {
-            "identifiable": event.identifiable,
-            "visitor_id": event.visitor_id,
-            "suspect_score": event.suspect_score,
+            "identifiable": event.visitor.identifiable,
+            "visitor_id": event.visitor.id,
+            "score": event.risk.score if event.risk else None,
         }
     )
 ```
@@ -719,7 +736,7 @@ app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/k7x2qm4a": proxy.wsgi})
 @app.get("/verify/<request_id>")
 def verify(request_id):
     try:
-        event = fingerly.events.get(request_id)
+        event = fingerly.events.get(request_id).event
     except FingerlyEventPendingError as error:
         # Not decided yet, not fraud: ask the caller to come back.
         retry_after = str(round(error.retry_after or 2))
@@ -730,9 +747,9 @@ def verify(request_id):
         # A timeout or an unreachable API: answer it, never a 500.
         return {"error": "unavailable"}, 503, {"Retry-After": "2"}
     return {
-        "identifiable": event.identifiable,
-        "visitor_id": event.visitor_id,
-        "suspect_score": event.suspect_score,
+        "identifiable": event.visitor.identifiable,
+        "visitor_id": event.visitor.id,
+        "score": event.risk.score if event.risk else None,
     }
 ```
 
@@ -773,7 +790,7 @@ The vendored synthetic contract snapshot makes tests independent of sibling repo
 <details>
 <summary>Source structure</summary>
 
-`_client.py` holds both clients and their event reads. `_http.py` is the connection pool both clients and the proxy send through, with its deadline and body cap. `_transport.py` builds requests and interprets responses, so the two clients share one definition of what a request is and what a failure means. `_models.py` owns `Event`, `EventPage` and their parsing. `_enums.py` holds the string enums the models and webhooks compare against. `_webhooks.py` verifies signatures. `_proxy.py` owns every proxy decision, with `_asgi.py` and `_wsgi.py` as thin adapters that only read a request and write a response, so the two standards cannot drift apart. `_config.py` validates every caller-supplied option: keys, origins, API versions and durations, all before any network access. `_errors.py` holds the exception hierarchy. `_version.py` holds the version everything else reads. `__init__.py` only exposes the public API.
+`_client.py` holds both clients and their event reads. `_http.py` is the connection pool both clients and the proxy send through, with its deadline and body cap. `_transport.py` builds requests and interprets responses, so the two clients share one definition of what a request is and what a failure means. `_models.py` owns `EventObject`, `EventRead`, `EventList`, `WebhookEvent` and their parsing. `_enums.py` holds the string enums the models and webhooks compare against. `_webhooks.py` verifies signatures and parses deliveries. `_proxy.py` owns every proxy decision, with `_asgi.py` and `_wsgi.py` as thin adapters that only read a request and write a response, so the two standards cannot drift apart. `_config.py` validates every caller-supplied option: keys, origins, API versions and durations, all before any network access. `_errors.py` holds the exception hierarchy. `_version.py` holds the version everything else reads. `__init__.py` only exposes the public API.
 
 </details>
 
