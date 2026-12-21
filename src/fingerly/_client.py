@@ -36,16 +36,16 @@ from ._models import (
     ConsumeResult,
     DeviceCheckBits,
     DeviceCheckWriteResult,
-    Event,
-    EventPage,
+    EventList,
+    EventRead,
     VerifyResult,
     failed_check,
     parse_agent_sightings,
     parse_consume,
     parse_device_check_bits,
     parse_device_check_write,
-    parse_event,
-    parse_page,
+    parse_event_list,
+    parse_event_read,
     parse_verified_event,
 )
 from ._transport import (
@@ -147,8 +147,11 @@ class Events:
     def __init__(self, client: Fingerly) -> None:
         self._client = client
 
-    def get(self, request_id: str) -> Event:
+    def get(self, request_id: str) -> EventRead:
         """Fetches one event by request id.
+
+        The answer's ``event`` is the event object; ``has_document``,
+        ``consumed_at`` and ``document`` sit beside it.
 
         Args:
             request_id: The ``request_id`` returned by identification.
@@ -162,7 +165,7 @@ class Events:
                 non-2xx answer.
             FingerlyTimeoutError: If the request exceeds the client timeout.
         """
-        return parse_event(self._client._request(event_path(request_id)))
+        return parse_event_read(self._client._request(event_path(request_id)))
 
     def consume(self, request_id: str) -> ConsumeResult:
         """Marks an event as consumed, so it backs one decision only.
@@ -197,8 +200,9 @@ class Events:
         The checks run in this order and stop at the first failure: the event
         exists (``not_found``), it occurred at most ``max_age_seconds`` ago
         (``too_old``; a missing or unreadable time fails too), it carries
-        ``tag`` exactly when one is given (``tag_mismatch``), it has a
-        visitor id (``unidentifiable``) and a score (``unscored``). Only then,
+        ``tag`` exactly when one is given (``tag_mismatch``), its visitor is
+        identifiable (``unidentifiable``) and it was scored, so ``risk`` is not
+        None (``unscored``). Only then,
         unless ``consume=False``, is it consumed (``already_consumed``). The
         score's value is never judged: that policy stays with the caller.
 
@@ -253,7 +257,7 @@ class Events:
         ai_provider: Optional[str] = None,
         ai_purpose: Optional[str] = None,
         ai_agent: Optional[str] = None,
-    ) -> EventPage:
+    ) -> EventList:
         """Lists events within the retention window, newest first.
 
         Args:
@@ -293,7 +297,7 @@ class Events:
             ai_purpose,
             ai_agent,
         )
-        return parse_page(self._client._request("/events", params))
+        return parse_event_list(self._client._request("/events", params))
 
 
 class AsyncEvents:
@@ -302,12 +306,12 @@ class AsyncEvents:
     def __init__(self, client: AsyncFingerly) -> None:
         self._client = client
 
-    async def get(self, request_id: str) -> Event:
+    async def get(self, request_id: str) -> EventRead:
         """Fetches one event by request id.
 
         See :meth:`Events.get`; this coroutine takes the same arguments.
         """
-        return parse_event(await self._client._request(event_path(request_id)))
+        return parse_event_read(await self._client._request(event_path(request_id)))
 
     async def consume(self, request_id: str) -> ConsumeResult:
         """Marks an event as consumed. See :meth:`Events.consume`."""
@@ -360,7 +364,7 @@ class AsyncEvents:
         ai_provider: Optional[str] = None,
         ai_purpose: Optional[str] = None,
         ai_agent: Optional[str] = None,
-    ) -> EventPage:
+    ) -> EventList:
         """Lists events within the retention window, newest first.
 
         See :meth:`Events.list`; this coroutine takes the same arguments.
@@ -377,7 +381,7 @@ class AsyncEvents:
             ai_purpose,
             ai_agent,
         )
-        return parse_page(await self._client._request("/events", params))
+        return parse_event_list(await self._client._request("/events", params))
 
 
 class Agents:

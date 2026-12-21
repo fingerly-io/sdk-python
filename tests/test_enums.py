@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Optional
 
 import pytest
-from conftest import Recorder, event_body, json_response
+from conftest import Recorder, event_object, json_response
 
 import fingerly
 from fingerly import (
@@ -27,7 +27,7 @@ from fingerly import (
     AIRuntime,
     AIVerificationMethod,
     AIVerificationResult,
-    AnonymityNetwork,
+    Anonymity,
     AttestationState,
     AttestationStatus,
     AttestSkippedReason,
@@ -47,6 +47,7 @@ from fingerly import (
     RiskSource,
     SdkPlatform,
     Signal,
+    StateReason,
     SuspectLevel,
     VerifyReason,
     VisitorKind,
@@ -85,14 +86,14 @@ SERVER_SIGNALS = {
     "emulator",
     "fetch_metadata_missing",
     "fingerprint_suppressed",
-    "frida",
-    "frida_detected",
     "geo_mismatch",
     "high_activity",
     "identity_obfuscated",
     "incognito",
     "private_recurrence",
     "incognito_mode",
+    "instrumentation",
+    "instrumentation_detected",
     "ios_simulator",
     "ip_abuser",
     "ip_blocklist",
@@ -239,7 +240,16 @@ PINNED: dict[type[Enum], set[str]] = {
     },
     DeviceKind: {"desktop", "mobile", "tablet", "server"},
     Platform: {"web", "android", "ios"},
-    AnonymityNetwork: {"tor", "relay", "vpn", "proxy", "hosting"},
+    Anonymity: {"tor", "relay", "vpn", "proxy", "hosting", "none"},
+    # server/services/enrich.go (the state reasons).
+    StateReason: {
+        "no-ip-database",
+        "client-address-unusable",
+        "ip-database-not-loaded",
+        "ip-database-record-unreadable",
+        "no-enricher-configured",
+        "unknown",
+    },
     RiskSource: {"key", "organization", "default"},
     WebhookEnvironment: {"live", "test"},
     RefusalReason: {
@@ -419,6 +429,14 @@ class TestServerSources:
             member.value for member in EventState
         }
 
+    def test_state_reasons(self) -> None:
+        reasons = _go_block(
+            "services/enrich.go", r"EnrichmentReasons = \[\]string\{(.*?)\}"
+        )
+        assert set(re.findall(r'"([a-z-]+)"', reasons)) == {
+            member.value for member in StateReason
+        }
+
     def test_webhook_event_types(self) -> None:
         assert _go_constants("models/webhook.go", "WebhookEventType") == {
             member.value for member in WebhookEventType
@@ -491,34 +509,51 @@ class TestStringBehaviour:
         assert all(member for member in VerifyReason if member is not VerifyReason.OK)
 
     def test_parsed_fields_compare_with_members(self) -> None:
-        event = parse_event(
-            event_body(
-                suspect_level="high",
-                triggers=[
-                    {"signal": "fingerprint_suppressed", "weight": 9},
-                    {"signal": "vpn", "weight": 5, "confidence": "medium"},
-                ],
-            )
-        )
-        signals = [trigger.signal for trigger in event.triggers]
-        assert event.suspect_level == SuspectLevel.HIGH
+        body = event_object(risk={"score": 45, "level": "high", "threshold": 40})
+        body["signals"]["fingerprint_suppressed"] = {
+            "result": "found",
+            "confidence": "medium",
+            "partial": False,
+            "reason": None,
+            "fired": [
+                {
+                    "signal": "fingerprint_suppressed",
+                    "weight": 9,
+                    "confidence": "medium",
+                }
+            ],
+        }
+        event = parse_event(body)
+        assert event.risk is not None
+        assert event.risk.level == SuspectLevel.HIGH
         assert event.state == EventState.ENRICHED
-        assert event.environment == Environment.DEVELOPMENT
-        assert Signal.FINGERPRINT_SUPPRESSED in signals
-        assert event.triggers[1].confidence == Confidence.MEDIUM
+        assert event.environment == Environment.PRODUCTION
+        assert event.network is not None
+        assert event.network.anonymity == Anonymity.NONE
+        assert event.device.agent is not None
+        assert event.device.agent.name == Browser.CHROME
+        assert event.signals is not None
+        group = event.signals.get(Signal.FINGERPRINT_SUPPRESSED)
+        assert group is not None
+        assert group.result == CheckResult.FOUND
+        assert group.fired[0].signal == Signal.FINGERPRINT_SUPPRESSED
+        assert group.fired[0].confidence == Confidence.MEDIUM
 
     def test_unknown_values_still_parse(self) -> None:
-        event = parse_event(
-            event_body(
-                state="some_future_state",
-                suspect_level="extreme",
-                triggers=[{"signal": "a_future_signal", "weight": 1}],
-            )
+        body = event_object(
+            state="some_future_state",
+            state_reason="a-future-reason",
+            risk={"score": 1, "level": "extreme", "threshold": 40},
         )
-        assert event.suspect_level == "extreme"
-        assert event.suspect_level not in set(SuspectLevel)
-        assert event.triggers[0].signal == "a_future_signal"
-        assert type(event.triggers[0].signal) is str
+        body["network"]["anonymity"] = "a_future_network"
+        event = parse_event(body)
+        assert event.risk is not None
+        assert event.risk.level == "extreme"
+        assert event.risk.level not in set(SuspectLevel)
+        assert event.state_reason == "a-future-reason"
+        assert event.network is not None
+        assert event.network.anonymity == "a_future_network"
+        assert type(event.network.anonymity) is str
 
     def test_attestation_compares_with_members(self) -> None:
         document = parse_document(

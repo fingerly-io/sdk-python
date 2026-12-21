@@ -1,4 +1,4 @@
-"""Webhook signature verification.
+"""Webhook signature verification and parsing.
 
 Stateless, synchronous and usable from both clients: verifying a delivery is
 one HMAC over bytes you already have, so there is nothing to await.
@@ -7,10 +7,15 @@ one HMAC over bytes you already have, so there is nothing to await.
 from __future__ import annotations
 
 import hmac
+import json
 import re
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from hashlib import sha256
-from typing import Optional, Union
+from typing import Any, Optional, Union
+
+from ._errors import FingerlyError
+from ._models import WebhookEvent, parse_webhook_event
 
 DEFAULT_TOLERANCE_SECONDS = 300
 
@@ -75,6 +80,38 @@ def verify_webhook(
     expected = _sign(secret, timestamp, payload)
     candidates = signature.split(",", MAX_SIGNATURES)[:MAX_SIGNATURES]
     return any(_matches(candidate, expected) for candidate in candidates)
+
+
+def parse_webhook(
+    payload: Union[str, bytes, bytearray, Mapping[str, Any]],
+) -> WebhookEvent:
+    """Reads a webhook delivery into a typed :class:`WebhookEvent`.
+
+    Call it after :func:`verify_webhook` accepted the same body. ``data`` is
+    an :class:`EventObject` for ``identification.completed`` and
+    ``visitor.suspect``, a :class:`Refusal` for ``identification.refused``,
+    and the decoded object as sent for any other type, so a type a newer
+    server adds still parses.
+
+    Args:
+        payload: The raw request body, or the body already decoded from JSON.
+
+    Returns:
+        The delivery.
+
+    Raises:
+        FingerlyError: If the body is not JSON, or the envelope or the typed
+            ``data`` is unreadable.
+    """
+    decoded: Any = payload
+    if isinstance(payload, (str, bytes, bytearray)):
+        try:
+            decoded = json.loads(payload)
+        except (ValueError, RecursionError) as error:
+            raise FingerlyError("The webhook body is not JSON") from error
+    if not isinstance(decoded, Mapping):
+        raise FingerlyError("The webhook body is not a JSON object")
+    return parse_webhook_event(decoded)
 
 
 def _is_fresh(

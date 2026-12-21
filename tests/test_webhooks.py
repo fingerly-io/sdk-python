@@ -1,16 +1,24 @@
-"""Webhook verification: authenticity, replay windows and malformed input."""
+"""Webhook verification (authenticity, replay windows, malformed input) and parsing."""
 
 from __future__ import annotations
 
 import hmac
+import json
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any, Optional
 
 import pytest
+from conftest import event_object, fixture_body
 
 import fingerly._webhooks as webhooks
-from fingerly import verify_webhook
+from fingerly import (
+    EventObject,
+    Refusal,
+    WebhookEventType,
+    parse_webhook,
+    verify_webhook,
+)
 
 PAYLOAD = b'{"id":"evt_1","type":"identification.completed"}'
 TIMESTAMP = "1789646400"
@@ -180,3 +188,56 @@ class TestMalformedInput:
                             )
                             is False
                         )
+
+
+class TestParsing:
+    def test_reads_a_verified_delivery_end_to_end(self) -> None:
+        envelope = fixture_body("webhook_completed")
+        raw = json.dumps(envelope).encode()
+        secret = "whsec_parse"
+        assert verify_webhook(secret, raw, TIMESTAMP, sign(secret, raw), now=at(0))
+
+        delivery = parse_webhook(raw)
+        assert delivery.type == WebhookEventType.IDENTIFICATION_COMPLETED
+        assert isinstance(delivery.data, EventObject)
+        assert delivery.data.request_id == envelope["data"]["request_id"]
+        assert delivery.created_at == datetime(2026, 9, 17, 12, tzinfo=timezone.utc)
+
+    @pytest.mark.parametrize("kind", ["bytes", "bytearray", "str", "mapping"])
+    def test_accepts_the_body_in_any_form(self, kind: str) -> None:
+        envelope = fixture_body("webhook_refused")
+        text = json.dumps(envelope)
+        payload: Any = {
+            "bytes": text.encode(),
+            "bytearray": bytearray(text.encode()),
+            "str": text,
+            "mapping": envelope,
+        }[kind]
+        delivery = parse_webhook(payload)
+        assert isinstance(delivery.data, Refusal)
+        assert delivery.environment == envelope["environment"]
+
+    def test_another_type_keeps_its_data_as_sent(self) -> None:
+        envelope = fixture_body("webhook_completed")
+        envelope["type"] = WebhookEventType.BILLING_STATUS_CHANGED.value
+        envelope["data"] = {"previous_status": "free", "current_status": "active"}
+        delivery = parse_webhook(json.dumps(envelope))
+        assert delivery.data == envelope["data"]
+        assert not isinstance(delivery.data, (EventObject, Refusal))
+
+    def test_a_type_a_newer_server_adds_still_parses(self) -> None:
+        envelope = fixture_body("webhook_completed")
+        envelope["type"] = "a.future_type"
+        envelope["data"] = {"anything": [1, 2]}
+        envelope["future_key"] = True
+        delivery = parse_webhook(envelope)
+        assert delivery.type == "a.future_type"
+        assert delivery.data == {"anything": [1, 2]}
+        assert delivery.future_key is True
+
+    def test_the_suspect_webhook_carries_the_same_event_object(self) -> None:
+        envelope = fixture_body("webhook_suspect")
+        envelope["data"] = event_object()
+        delivery = parse_webhook(envelope)
+        assert isinstance(delivery.data, EventObject)
+        assert delivery.data.raw == envelope["data"]

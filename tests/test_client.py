@@ -12,14 +12,15 @@ from conftest import (
     Recorder,
     error_response,
     event_body,
+    event_object,
     json_response,
     run,
 )
 
 from fingerly import (
     AsyncFingerly,
-    Event,
-    EventPage,
+    EventList,
+    EventRead,
     Fingerly,
     FingerlyAPIError,
     FingerlyConnectionError,
@@ -111,26 +112,26 @@ class TestConstruction:
 
 class TestEventReads:
     def test_parses_an_event_and_exposes_undeclared_fields(self) -> None:
-        recorder = Recorder(
-            json_response(
-                event_body(
-                    tag="checkout:8412",
-                    suspect_score=37,
-                    suspect_level="high",
-                    triggers=[{"signal": "tor", "weight": 14, "confidence": "high"}],
-                    future_field="kept",
-                )
-            )
+        answer = event_body(
+            tag="checkout:8412",
+            occurred_at="2026-09-17T12:00:00.000Z",
+            risk={"score": 37, "level": "high", "threshold": 40},
+            future_field="kept",
         )
+        answer["future_beside"] = "also kept"
+        recorder = Recorder(json_response(answer))
         with client(recorder) as fingerly:
-            event = fingerly.events.get("request-1")
+            read = fingerly.events.get("request-1")
 
+        event = read.event
         assert event.tag == "checkout:8412"
-        assert event.suspect_score == 37
-        assert event.triggers[0].signal == "tor"
-        assert event.triggers[0].confidence == "high"
+        assert event.risk is not None
+        assert (event.risk.score, event.risk.level) == (37, "high")
         assert event.occurred_at == datetime(2026, 9, 17, 12, tzinfo=timezone.utc)
         assert event.future_field == "kept"
+        assert read.future_beside == "also kept"
+        assert read.has_document is False
+        assert read.consumed_at is None
         with pytest.raises(AttributeError):
             _ = event.no_such_field
 
@@ -139,29 +140,26 @@ class TestEventReads:
         recorder = Recorder(
             json_response(event_body(project_id=project_id)),
             json_response(
-                {"rows": [event_body(project_id=project_id)], "page": 1, "page_size": 1}
+                {
+                    "rows": [event_object(project_id=project_id)],
+                    "page": 1,
+                    "page_size": 1,
+                }
             ),
         )
         with client(recorder) as fingerly:
-            event = fingerly.events.get("request-1")
+            read = fingerly.events.get("request-1")
             page = fingerly.events.list(limit=1)
 
-        assert event.project_id == project_id
+        assert read.event.project_id == project_id
         assert page.rows[0].project_id == project_id
 
-    def test_reads_an_event_from_a_server_that_omits_project_id(self) -> None:
-        recorder = Recorder(json_response(event_body()))
-        with client(recorder) as fingerly:
-            event = fingerly.events.get("request-1")
-
-        assert event.project_id is None
-
     def test_keeps_an_unscored_event_distinct_from_zero(self) -> None:
-        recorder = Recorder(json_response(event_body(suspect_score=None)))
+        recorder = Recorder(json_response(event_body(risk=None, signals=None)))
         with client(recorder) as fingerly:
-            event = fingerly.events.get("request-1")
-        assert event.suspect_score is None
-        assert event.suspect_level is None
+            event = fingerly.events.get("request-1").event
+        assert event.risk is None
+        assert event.signals is None
 
     def test_encodes_filters_and_renders_dates_as_rfc_3339(self) -> None:
         recorder = Recorder(json_response({"rows": [], "page": 2, "page_size": 20}))
@@ -326,10 +324,10 @@ class TestMissingEvent:
 
 class TestAsyncParity:
     def test_async_reads_match_the_synchronous_client(self) -> None:
-        async def read() -> tuple[Event, EventPage, Recorder]:
+        async def read() -> tuple[EventRead, EventList, Recorder]:
             recorder = Recorder(
                 json_response(event_body(tag="checkout:1")),
-                json_response({"rows": [event_body()], "page": 1, "page_size": 10}),
+                json_response({"rows": [event_object()], "page": 1, "page_size": 10}),
             )
             async with async_client(recorder) as fingerly:
                 event = await fingerly.events.get("request-1")
@@ -337,7 +335,7 @@ class TestAsyncParity:
             return event, page, recorder
 
         event, page, recorder = run(read())
-        assert event.tag == "checkout:1"
+        assert event.event.tag == "checkout:1"
         assert len(page.rows) == 1
         assert [str(request.url) for request in recorder.requests] == [
             "https://api.fingerly.io/api/v1/events/request-1",

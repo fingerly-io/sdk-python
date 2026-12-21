@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 from collections.abc import Coroutine, Iterable
+from pathlib import Path
 from typing import Any, Callable, Optional, TypeVar, cast
 
 import httpx
@@ -94,23 +96,31 @@ def error_response(code: str, status: int, request_id: str = "trace") -> httpx.R
     )
 
 
-def event_body(**overrides: Any) -> dict[str, Any]:
-    """A minimal event body with every field the API always sends."""
-    body = {
-        "request_id": "0199a963-e400-7000-8000-000000000001",
-        "visitor_id": "visitor-test",
-        "occurred_at": "2026-09-17T12:00:00Z",
-        "state": "enriched",
-        "environment": "development",
-        "platform": "web",
-        "sdk_platform": "web",
-        "sdk_version": "0.1.0",
-        "ip_network": "203.0.113.0/24",
-        "triggers": [],
-        "has_document": False,
-    }
+CONTRACT = Path(__file__).resolve().parent.parent / "contract"
+FIXTURES: dict[str, Any] = json.loads((CONTRACT / "fixtures.json").read_text())
+
+
+def fixture_body(name: str) -> Any:
+    """A fresh copy of the body of one server response fixture."""
+    row = next(row for row in FIXTURES["responses"] if row["name"] == name)
+    return copy.deepcopy(row["body"])
+
+
+def event_object(**overrides: Any) -> dict[str, Any]:
+    """A complete web event object, as the server sends it, with overrides."""
+    body: dict[str, Any] = fixture_body("event_web")
     body.update(overrides)
     return body
+
+
+def event_body(**overrides: Any) -> dict[str, Any]:
+    """An event read answer whose event is :func:`event_object` with overrides."""
+    return {
+        "event": event_object(**overrides),
+        "has_document": False,
+        "consumed_at": None,
+        "document": None,
+    }
 
 
 def run(coroutine: Coroutine[Any, Any, T]) -> T:

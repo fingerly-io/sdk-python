@@ -1,8 +1,10 @@
 """An API body of any shape surfaces as FingerlyError, never as another exception.
 
-Found by reading events from a hostile API: a ``triggers`` or ``rows`` value
-of the wrong type escaped as ``AttributeError`` into the request handler, and
-a wrong-typed optional field was handed over under a type it lied about.
+Found by reading events from a hostile API: a list value of the wrong type
+escaped as ``AttributeError`` into the request handler, and a wrong-typed
+field was handed over under a type it lied about. The event object sends
+every key, so a missing key or a value of the wrong type is an unreadable
+answer, never a fabricated value.
 """
 
 from __future__ import annotations
@@ -10,9 +12,16 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import SECRET_KEY, Recorder, event_body, json_response, run
+from conftest import (
+    SECRET_KEY,
+    Recorder,
+    event_body,
+    event_object,
+    json_response,
+    run,
+)
 
-from fingerly import AsyncFingerly, Fingerly, FingerlyError
+from fingerly import AsyncFingerly, Fingerly, FingerlyError, parse_webhook
 from fingerly._models import parse_document
 
 
@@ -22,14 +31,63 @@ def client_answering(body: Any) -> Fingerly:
     )
 
 
+def nested(path: str, value: Any) -> dict[str, Any]:
+    """An event read whose event has ``value`` at the dotted ``path``."""
+    answer = event_body()
+    target = answer["event"]
+    *parents, last = path.split(".")
+    for name in parents:
+        target = target[name]
+    target[last] = value
+    return answer
+
+
+def missing(path: str) -> dict[str, Any]:
+    """An event read whose event lacks the key at the dotted ``path``."""
+    answer = event_body()
+    target = answer["event"]
+    *parents, last = path.split(".")
+    for name in parents:
+        target = target[name]
+    del target[last]
+    return answer
+
+
 @pytest.mark.parametrize(
     "body",
     [
-        event_body(triggers={"signal": "vpn"}),
-        event_body(triggers="vpn"),
-        event_body(triggers=["vpn"]),
-        event_body(triggers=[{"signal": "vpn", "weight": None}], visitor_id=5),
-        event_body(occurred_at="2026-13-45T00:00:00Z"),
+        [],
+        "event",
+        {"event": None, "has_document": False, "consumed_at": None, "document": None},
+        {"event": event_object()},
+        {**event_body(), "has_document": "no"},
+        {**event_body(), "consumed_at": 5},
+        {**event_body(), "document": "x"},
+        nested("occurred_at", "2026-13-45T00:00:00Z"),
+        nested("visitor", "visitor"),
+        nested("visitor.id", 5),
+        nested("visitor.identifiable", None),
+        nested("visitor.confidence", "96"),
+        nested("visitor.first_seen_at", "yesterday"),
+        nested("visitor.ai", {"id": 3}),
+        nested("risk", {"score": "high", "level": "high", "threshold": 40}),
+        nested("risk.score", True),
+        nested("signals", ["tor"]),
+        nested("signals.tor.fired", "tor"),
+        nested("device.platform", None),
+        nested("device.agent", {"name": None, "version": None}),
+        nested("sdk", None),
+        nested("network.asn", {"number": "AS64502", "name": None}),
+        nested("velocity.minutes_5", None),
+        nested("velocity.hours_1.events", 1.5),
+        nested("tag", 5),
+        nested("page", {"host": "shop.example.com"}),
+        missing("tag"),
+        missing("state_reason"),
+        missing("visitor.ai"),
+        missing("risk.threshold"),
+        missing("network.anonymity"),
+        missing("velocity.hours_24.distinct_countries"),
     ],
 )
 def test_an_event_read_raises_only_fingerly_error(body: Any) -> None:
@@ -43,6 +101,10 @@ def test_an_event_read_raises_only_fingerly_error(body: Any) -> None:
         {"rows": {"a": 1}, "page": 1, "page_size": 10},
         {"rows": "abc", "page": 1, "page_size": 10},
         {"rows": [1, 2], "page": 1, "page_size": 10},
+        {"rows": [{"request_id": "r"}], "page": 1, "page_size": 10},
+        {"rows": [], "page": None, "page_size": 10},
+        {"rows": [], "page": 1, "page_size": "10"},
+        {"rows": [], "page": 1},
     ],
 )
 def test_a_listing_raises_only_fingerly_error(body: Any) -> None:
@@ -53,51 +115,52 @@ def test_a_listing_raises_only_fingerly_error(body: Any) -> None:
 def test_verify_raises_only_fingerly_error() -> None:
     client = AsyncFingerly(
         secret_key=SECRET_KEY,
-        transport=Recorder(json_response(event_body(triggers="x"))).transport(),
+        transport=Recorder(json_response(nested("visitor", "x"))).transport(),
     )
     with pytest.raises(FingerlyError):
         run(client.events.verify("req", consume=False))
 
 
-def test_a_wrong_typed_optional_field_reads_as_absent() -> None:
-    body = event_body(
-        tag=5,
-        suspect_score="high",
-        suspect_level=["high"],
-        has_document="no",
-        visitor_kind=7,
-        document="x",
-        triggers=[{"signal": "vpn", "weight": "9", "confidence": 3}],
-        ai={
-            "id": 3,
-            "name": None,
-            "provider": 5,
-            "provider_name": [],
-            "declared": "false",
-            "verification": 1,
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"not json",
+        b"[1, 2]",
+        "[" * 100_000,
+        b"\xff\xfe",
+        {"id": "e", "type": "identification.completed"},
+        {
+            "id": "e",
+            "type": "identification.completed",
+            "version": 1,
+            "organization_id": "o",
+            "environment": "live",
+            "created_at": "2026-09-17T12:00:00Z",
+            "data": {"request_id": "r"},
         },
-    )
-    event = client_answering(body).events.get("req")
-    assert event.tag is None
-    assert event.suspect_score is None
-    assert event.suspect_level is None
-    assert event.has_document is False
-    assert event.visitor_kind is None
-    assert event.document is None
-    assert event.triggers[0].weight == 0
-    assert event.triggers[0].confidence is None
-    assert event.ai is not None
-    assert (event.ai.id, event.ai.provider) == (None, None)
-    assert (event.ai.name, event.ai.provider_name) == ("", "")
-    assert event.ai.declared is False
-    assert event.ai.verification.method == ""
-    assert event.raw["tag"] == 5
-
-
-def test_a_page_without_numbers_reads_as_zero() -> None:
-    body: dict[str, Any] = {"rows": [], "page": None, "page_size": "10"}
-    page = client_answering(body).events.list()
-    assert (page.page, page.page_size) == (0, 0)
+        {
+            "id": "e",
+            "type": "identification.refused",
+            "version": 1,
+            "organization_id": "o",
+            "environment": "live",
+            "created_at": "2026-09-17T12:00:00Z",
+            "data": {"request_id": "r", "reason": "no_credit"},
+        },
+        {
+            "id": "e",
+            "type": "billing.status_changed",
+            "version": "1",
+            "organization_id": "o",
+            "environment": "live",
+            "created_at": "2026-09-17T12:00:00Z",
+            "data": {},
+        },
+    ],
+)
+def test_parse_webhook_raises_only_fingerly_error(payload: Any) -> None:
+    with pytest.raises(FingerlyError):
+        parse_webhook(payload)
 
 
 def test_an_unreadable_document_raises_only_fingerly_error() -> None:

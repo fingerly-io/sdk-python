@@ -22,6 +22,7 @@ from fingerly import (
     ConsumeResult,
     Fingerly,
     FingerlyAPIError,
+    FingerlyError,
     FingerlyEventAlreadyConsumedError,
     FingerlyEventPendingError,
     VerifyReason,
@@ -55,11 +56,32 @@ def ago(seconds: float) -> str:
     return moment.isoformat().replace("+00:00", "Z")
 
 
+#: The visitor of an event that identified nobody.
+UNIDENTIFIABLE: dict[str, Any] = {
+    "id": None,
+    "kind": "human",
+    "identifiable": False,
+    "is_new": False,
+    "confidence": 0,
+    "first_seen_at": None,
+    "last_seen_at": None,
+    "ai": None,
+}
+
+#: The keys of an event that was not scored.
+UNSCORED: dict[str, Any] = {"risk": None, "signals": None}
+
+
 def fresh_event(**overrides: Any) -> dict[str, Any]:
-    """An event that passes every verify check."""
-    body = event_body(occurred_at=ago(10), suspect_score=12, tag="checkout")
-    body.update(overrides)
-    return body
+    """An event read whose event passes every verify check, with overrides."""
+    return event_body(
+        **{
+            "request_id": REQUEST_ID,
+            "occurred_at": ago(10),
+            "tag": "checkout",
+            **overrides,
+        }
+    )
 
 
 def consumed() -> httpx.Response:
@@ -224,11 +246,12 @@ class TestVerify:
             assert (result.ok, result.reason) == (False, "too_old")
             assert result.event is not None
             assert result.event.raw["occurred_at"] == occurred_at
+            assert result.event.occurred_at == datetime.min.replace(tzinfo=timezone.utc)
             assert posts(recorder) == 0
 
     def test_a_missing_time_is_too_old(self) -> None:
         body = fresh_event()
-        del body["occurred_at"]
+        del body["event"]["occurred_at"]
         for result, recorder in verify_both(json_response(body)):
             assert (result.ok, result.reason) == (False, "too_old")
             assert posts(recorder) == 0
@@ -257,8 +280,6 @@ class TestVerify:
     @pytest.mark.parametrize("event_tag", ["signup", None, ""])
     def test_tag_mismatch(self, event_tag: Optional[str]) -> None:
         body = fresh_event(tag=event_tag)
-        if event_tag is None:
-            del body["tag"]
         for result, recorder in verify_both(json_response(body), tag="checkout"):
             assert (result.ok, result.reason) == (False, "tag_mismatch")
             assert result.event is not None
@@ -269,35 +290,32 @@ class TestVerify:
         for result, _ in verify_both(get, consumed()):
             assert result.ok is True
 
-    @pytest.mark.parametrize("visitor_id", ["", None])
-    def test_unidentifiable(self, visitor_id: Optional[str]) -> None:
-        body = fresh_event(visitor_id=visitor_id)
-        if visitor_id is None:
-            del body["visitor_id"]
+    def test_unidentifiable(self) -> None:
+        body = fresh_event(visitor=UNIDENTIFIABLE)
         for result, recorder in verify_both(json_response(body)):
             assert (result.ok, result.reason) == (False, "unidentifiable")
             assert result.event is not None
+            assert result.event.visitor.id is None
             assert posts(recorder) == 0
 
     def test_unscored(self) -> None:
-        body = fresh_event()
-        del body["suspect_score"]
-        for result, recorder in verify_both(json_response(body)):
+        for result, recorder in verify_both(json_response(fresh_event(**UNSCORED))):
             assert (result.ok, result.reason) == (False, "unscored")
+            assert result.event is not None
+            assert result.event.risk is None
             assert posts(recorder) == 0
-        for result, recorder in verify_both(
-            json_response(fresh_event(suspect_score=None))
-        ):
-            assert result.reason == "unscored"
-            assert posts(recorder) == 0
+
+    def test_a_missing_identity_or_score_is_unreadable(self) -> None:
+        for key in ("visitor", "risk"):
+            body = fresh_event()
+            del body["event"][key]
+            for error, recorder in verify_both(json_response(body)):
+                assert isinstance(error, FingerlyError)
+                assert posts(recorder) == 0
 
     def test_the_score_value_is_not_judged(self) -> None:
         get = json_response(
-            fresh_event(
-                suspect_score=100,
-                suspect_level="high",
-                triggers=[{"signal": "tor", "weight": 100}],
-            )
+            fresh_event(risk={"score": 65535, "level": "high", "threshold": 40})
         )
         for result, _ in verify_both(get, consumed()):
             assert result.ok is True
@@ -339,13 +357,17 @@ class TestVerify:
                 {
                     "occurred_at": ago(3600),
                     "tag": "other",
-                    "visitor_id": "",
-                    "suspect_score": None,
+                    "visitor": UNIDENTIFIABLE,
+                    **UNSCORED,
                 },
                 "too_old",
             ),
-            ({"tag": "other", "visitor_id": "", "suspect_score": None}, "tag_mismatch"),
-            ({"visitor_id": "", "suspect_score": None}, "unidentifiable"),
+            (
+                {"tag": "other", "visitor": UNIDENTIFIABLE, **UNSCORED},
+                "tag_mismatch",
+            ),
+            ({"visitor": UNIDENTIFIABLE, **UNSCORED}, "unidentifiable"),
+            (UNSCORED, "unscored"),
         ]
         for overrides, reason in cases:
             get = json_response(fresh_event(**overrides))

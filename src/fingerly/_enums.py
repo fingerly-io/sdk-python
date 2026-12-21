@@ -30,10 +30,10 @@ class Signal(_StrEnum):
     """Risk signal and signal-group identifiers.
 
     One type names both, since some names are both a signal and a group (such
-    as ``DEVICE_FARM``). ``EventTrigger.signal`` is the raw signal that fired
-    (such as ``VPN_PUBLIC``) and ``EventTrigger.group`` is the group it was
-    scored under (such as ``VPN``, ``BOT`` or ``ATTESTATION_FAILED``). The
-    groups are also the keys of ``Event.checks``.
+    as ``DEVICE_FARM``). The groups (such as ``VPN``, ``BOT`` or
+    ``ATTESTATION_FAILED``) are the keys of ``EventObject.signals``, and
+    ``EventFiredSignal.signal`` is a signal that counted in one of them (such
+    as ``VPN_PUBLIC``).
     """
 
     TOR = "tor"
@@ -81,8 +81,8 @@ class Signal(_StrEnum):
     DEVICE_ACTIVITY_HIGH = "device_activity_high"
     DEVICE_ACTIVITY_VERY_HIGH = "device_activity_very_high"
     MITM_ATTACK = "mitm_attack"
-    FRIDA_DETECTED = "frida_detected"
-    FRIDA = "frida"
+    INSTRUMENTATION_DETECTED = "instrumentation_detected"
+    INSTRUMENTATION = "instrumentation"
     BROWSER_TAMPERING = "browser_tampering"
     TAMPERING = "tampering"
     ANTIDETECT_BROWSER = "antidetect_browser"
@@ -116,7 +116,7 @@ class Signal(_StrEnum):
 
 
 class SuspectLevel(_StrEnum):
-    """The band ``Event.suspect_level`` puts the suspect score in."""
+    """The band ``EventRisk.level`` puts the score in."""
 
     LOW = "low"
     MEDIUM = "medium"
@@ -124,8 +124,8 @@ class SuspectLevel(_StrEnum):
 
 
 class Confidence(_StrEnum):
-    """How sure a detection is, as in ``EventTrigger.confidence`` and
-    ``Check.confidence``.
+    """How sure a detection is, as in ``EventSignalGroup.confidence`` and
+    ``EventFiredSignal.confidence``.
     """
 
     LOW = "low"
@@ -134,9 +134,10 @@ class Confidence(_StrEnum):
 
 
 class CheckResult(_StrEnum):
-    """The ``result`` of one group in ``Event.checks``.
+    """The ``result`` of one group in ``EventObject.signals``.
 
-    - ``FOUND``: the event's triggers include a signal of this group.
+    - ``FOUND``: at least one signal of the group counts; ``fired`` lists
+      them.
     - ``NOT_FOUND``: at least one signal of the group was checked and none
       fired. It means checked and not found, not proven absent.
     - ``NOT_CHECKED``: no signal of the group could be checked on this event;
@@ -149,7 +150,7 @@ class CheckResult(_StrEnum):
 
 
 class CheckReason(_StrEnum):
-    """Why a group in ``Event.checks`` was not checked: its ``reason``.
+    """Why a group in ``EventObject.signals`` was not checked: its ``reason``.
 
     - ``NO_HISTORY``: the group needs request history and none could be read.
     - ``LEARNING``: the group needs the project's learned baseline, which is
@@ -158,7 +159,7 @@ class CheckReason(_StrEnum):
     - ``NOT_SUPPORTED``: Fingerly does not check this group on the event's
       platform yet.
 
-    The server may add reasons, so ``Check.reason`` stays a plain string:
+    The server may add reasons, so ``EventSignalGroup.reason`` stays a plain string:
     compare it with these members and treat any other value as not checked.
     """
 
@@ -169,7 +170,7 @@ class CheckReason(_StrEnum):
 
 
 class EventState(_StrEnum):
-    """How far a submission has got, as in ``Event.state``.
+    """How far a submission has got, as in ``EventObject.state``.
 
     A read returns an ``ENRICHED`` or ``UNAVAILABLE`` event; ``PENDING`` is
     what the API answers while it has not finished, which this SDK raises as
@@ -181,8 +182,32 @@ class EventState(_StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class StateReason(_StrEnum):
+    """Why an event is ``unavailable``: ``EventObject.state_reason``.
+
+    ``None`` when the state is ``enriched``. The server may add reasons, so
+    treat any other value as unavailable.
+
+    - ``NO_IP_DATABASE``: no address database is configured.
+    - ``CLIENT_ADDRESS_UNUSABLE``: the request's address could not be used.
+    - ``IP_DATABASE_NOT_LOADED``: the address database was not loaded yet.
+    - ``IP_DATABASE_RECORD_UNREADABLE``: the address's record could not be
+      read.
+    - ``NO_ENRICHER_CONFIGURED``: nothing is configured to look the address
+      up.
+    - ``UNKNOWN``: another reason.
+    """
+
+    NO_IP_DATABASE = "no-ip-database"
+    CLIENT_ADDRESS_UNUSABLE = "client-address-unusable"
+    IP_DATABASE_NOT_LOADED = "ip-database-not-loaded"
+    IP_DATABASE_RECORD_UNREADABLE = "ip-database-record-unreadable"
+    NO_ENRICHER_CONFIGURED = "no-enricher-configured"
+    UNKNOWN = "unknown"
+
+
 class Environment(_StrEnum):
-    """The key environment an event was recorded in, as in ``Event.environment``."""
+    """The key environment an event was recorded in: ``EventObject.environment``."""
 
     PRODUCTION = "production"
     STAGING = "staging"
@@ -190,7 +215,7 @@ class Environment(_StrEnum):
 
 
 class VisitorKind(_StrEnum):
-    """What sort of client made the request, as in ``Event.visitor_kind``.
+    """What sort of client made the request, as in ``EventVisitor.kind``.
 
     - ``UNKNOWN``: only in an agent sightings answer: a request the server
       could not use; ttl 0, never remembered. An event never carries it.
@@ -449,8 +474,8 @@ class VerifyReason(_StrEnum):
     - ``TOO_OLD``: it occurred more than ``max_age_seconds`` ago, or its
       ``occurred_at`` is missing or unreadable.
     - ``TAG_MISMATCH``: its ``tag`` is not exactly the ``tag`` asked for.
-    - ``UNIDENTIFIABLE``: its ``visitor_id`` is empty.
-    - ``UNSCORED``: its ``suspect_score`` is ``None``.
+    - ``UNIDENTIFIABLE``: its ``visitor.identifiable`` is false.
+    - ``UNSCORED``: its ``risk`` is ``None``: the event was not scored.
     - ``ALREADY_CONSUMED``: an earlier call consumed it.
     """
 
@@ -480,7 +505,7 @@ class WebhookEventType(_StrEnum):
 
 
 class Browser(_StrEnum):
-    """The browsers ``Event.agent`` can name.
+    """The browsers ``EventDeviceAgent.name`` can name.
 
     That field also names apps, crawlers, AI agents and tools, so it is not a
     closed set: compare with these and let any other value through.
@@ -515,7 +540,7 @@ class Browser(_StrEnum):
 
 
 class OperatingSystem(_StrEnum):
-    """The operating systems ``Event.os`` can name, without a release.
+    """The operating systems ``EventDevice.os`` can name, without a release.
 
     - ``ANDROID``: Android.
     - ``CHROMEOS``: ChromeOS.
@@ -534,9 +559,9 @@ class OperatingSystem(_StrEnum):
 
 
 class SdkPlatform(_StrEnum):
-    """The SDKs ``Event.sdk_platform`` can name.
+    """The SDKs ``EventSDK.platform`` can name.
 
-    It is finer than the scoring profile in ``Event.platform``: a Flutter app
+    It is finer than the scoring profile in ``EventDevice.platform``: a Flutter app
     on iOS is scored as iOS.
 
     - ``WEB``: the browser SDK, and the framework packages built on it.
@@ -562,7 +587,7 @@ class SdkPlatform(_StrEnum):
 
 
 class DeviceKind(_StrEnum):
-    """What the fingerprint was taken on: ``Event.device_kind``.
+    """What the fingerprint was taken on: ``EventDevice.kind``.
 
     - ``DESKTOP``: a desktop or laptop.
     - ``MOBILE``: a phone.
@@ -577,7 +602,7 @@ class DeviceKind(_StrEnum):
 
 
 class Platform(_StrEnum):
-    """The scoring profile an event was scored under: ``Event.platform``.
+    """The scoring profile an event was scored under: ``EventDevice.platform``.
 
     - ``WEB``: a browser.
     - ``ANDROID``: an Android app.
@@ -589,15 +614,17 @@ class Platform(_StrEnum):
     IOS = "ios"
 
 
-class AnonymityNetwork(_StrEnum):
-    """The most specific anonymity evidence for the address:
-    ``Event.anonymity_network``. Absent on an ordinary connection.
+class Anonymity(_StrEnum):
+    """What kind of network the address belongs to: ``EventNetwork.anonymity``.
 
     - ``TOR``: a Tor exit node.
     - ``RELAY``: a privacy relay such as Apple's Private Relay.
     - ``VPN``: a reported VPN endpoint.
     - ``PROXY``: a proxy.
     - ``HOSTING``: a hosting or datacenter network.
+    - ``NONE``: an ordinary address, on none of these networks.
+
+    The field is ``None`` when the address could not be classified.
     """
 
     TOR = "tor"
@@ -605,6 +632,7 @@ class AnonymityNetwork(_StrEnum):
     VPN = "vpn"
     PROXY = "proxy"
     HOSTING = "hosting"
+    NONE = "none"
 
 
 class RiskSource(_StrEnum):
